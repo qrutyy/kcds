@@ -52,13 +52,13 @@ struct kcds_ht_cell {
 	void *value;
 };
 
-typedef struct kcds_ht_cell *(*kcds_lf_list_node_alloc_op_t)(u64 key, void *ctx);
-typedef struct kcds_ht_cell *(*kcds_lf_list_node_copy_op_t)(struct kcds_ht_cell *src,
+typedef struct kcds_ht_cell *(*kcds_ht_cell_node_alloc_op_t)(u64 key, void *ctx);
+typedef struct kcds_ht_cell *(*kcds_ht_cell_node_copy_op_t)(struct kcds_ht_cell *src,
 							       void *ctx);
-typedef void (*kcds_lf_list_node_dealloc_op_t)(struct kcds_ht_cell *node, void *ctx);
-typedef bool (*kcds_lf_list_value_get_op_t)(struct kcds_ht_cell *node, void *ctx);
-typedef bool (*kcds_lf_list_value_is_dead_op_t)(struct kcds_ht_cell *node, void *ctx);
-typedef void (*kcds_lf_list_value_put_new_op_t)(struct kcds_ht_cell *node, void *ctx);
+typedef void (*kcds_ht_cell_node_dealloc_op_t)(struct kcds_ht_cell *node, void *ctx);
+typedef bool (*kcds_ht_cell_value_get_op_t)(struct kcds_ht_cell *node, void *ctx);
+typedef bool (*kcds_ht_cell_value_is_dead_op_t)(struct kcds_ht_cell *node, void *ctx);
+typedef void (*kcds_ht_cell_value_put_new_op_t)(struct kcds_ht_cell *node, void *ctx);
 
 struct kcds_ht_cell_ops {
 	/*
@@ -74,16 +74,16 @@ struct kcds_ht_cell_ops {
 	 * cells retired during the last two epochs, plus whatever a stalled
 	 * participant keeps from reclamation.
 	 */
-	kcds_lf_list_node_alloc_op_t node_alloc;
+	kcds_ht_cell_node_alloc_op_t node_alloc;
 	/* Unused by this table: kept so that both tables take the same ops. */
-	kcds_lf_list_node_copy_op_t node_copy;
+	kcds_ht_cell_node_copy_op_t node_copy;
 	/*
 	 * Gives back a cell; the value is not its to release. A cell of
 	 * node_alloc() that an insertion gives back unpublished had its value
 	 * made with an initial reference for the caller that never gets it:
 	 * with value_put_new, the table drops that reference first.
 	 */
-	kcds_lf_list_node_dealloc_op_t node_dealloc;
+	kcds_ht_cell_node_dealloc_op_t node_dealloc;
 	/*
 	 * The value's references: all three, or none when values are not
 	 * refcounted. value_get() takes one unless none is left, and a value
@@ -91,9 +91,9 @@ struct kcds_ht_cell_ops {
 	 * has run out. value_put_new() drops the initial reference of a value
 	 * nobody else has seen, the last one it has.
 	 */
-	kcds_lf_list_value_get_op_t value_get;
-	kcds_lf_list_value_is_dead_op_t value_is_dead;
-	kcds_lf_list_value_put_new_op_t value_put_new;
+	kcds_ht_cell_value_get_op_t value_get;
+	kcds_ht_cell_value_is_dead_op_t value_is_dead;
+	kcds_ht_cell_value_put_new_op_t value_put_new;
 };
 
 /*
