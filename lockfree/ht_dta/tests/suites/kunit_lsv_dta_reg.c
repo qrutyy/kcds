@@ -5,8 +5,8 @@
 #include <linux/hash.h>
 #include <linux/jiffies.h>
 
-#include "utils/kunit.h"
-#include "utils/lock-free/ht_tests/lsv_kunit_ht.h"
+#include "common/kunit.h"
+#include "lockfree/ht_tests/lsv_kunit_ht.h"
 
 /*
  * The cases of the recovery of [DtA] itself: anchors, suspects, frozen ranges

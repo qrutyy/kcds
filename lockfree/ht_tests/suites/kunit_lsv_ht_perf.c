@@ -12,9 +12,9 @@
 #include <linux/timekeeping.h>
 #include <kunit/test.h>
 
-#include "utils/kunit.h"
+#include "common/kunit.h"
 #include "linux/hash.h"
-#include "core/wq/wq.h"
+#include "wq/wq.h"
 
 #include "../lsv_kunit_ht.h"
 

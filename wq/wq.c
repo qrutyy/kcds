@@ -4,7 +4,7 @@
 #include <linux/err.h>
 #include <linux/slab.h>
 
-#include "core/wq/wq.h"
+#include "wq/wq.h"
 
 struct lsv_wq *lsv_wq_create(enum lsv_wq_mode mode, const char *name)
 {

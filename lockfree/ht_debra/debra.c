@@ -7,7 +7,7 @@
 #include <linux/slab.h>
 #include <kunit/static_stub.h>
 
-#include "core/wq/shard_wq.h"
+#include "wq/shard_wq.h"
 #include "debra.h"
 #include "tests/include_static/__static_kunit_lsv_ht.h"
 

@@ -2,9 +2,9 @@
 #define _LSV_HT_IMPL_TEST_H
 
 /* The DEBRA table (debra) for the shared lsv_ht tests: see ht_tests/lsv_kunit_ht.h. */
-#include "utils/lock-free/ht_debra/ht_debra.h"
-#include "utils/lock-free/ht_debra/debra.h"
-#include "utils/lock-free/ht_debra/tests/include_static/__static_kunit_lsv_ht.h"
+#include "lockfree/ht_debra/ht_debra.h"
+#include "lockfree/ht_debra/debra.h"
+#include "lockfree/ht_debra/tests/include_static/__static_kunit_lsv_ht.h"
 
 #define LSV_HT_IMPL_NAME		"debra"
 #define LSV_HT_HAS_RECOVERY		0

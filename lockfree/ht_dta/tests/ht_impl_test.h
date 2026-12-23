@@ -2,9 +2,9 @@
 #define _LSV_HT_IMPL_TEST_H
 
 /* The DtA table for the shared lsv_ht tests: see ht_tests/lsv_kunit_ht.h. */
-#include "utils/lock-free/ht_dta/ht_dta.h"
-#include "utils/lock-free/ht_dta/dta.h"
-#include "utils/lock-free/ht_dta/tests/include_static/__static_kunit_lsv_ht.h"
+#include "lockfree/ht_dta/ht_dta.h"
+#include "lockfree/ht_dta/dta.h"
+#include "lockfree/ht_dta/tests/include_static/__static_kunit_lsv_ht.h"
 
 #define LSV_HT_IMPL_NAME		"dta"
 #define LSV_HT_HAS_RECOVERY		1

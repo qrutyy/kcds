@@ -11,7 +11,7 @@
 #include <linux/spinlock.h>
 #include <linux/refcount.h>
 
-#include "core/wq/wq.h"
+#include "wq/wq.h"
 
 /*
  * The fixture every lsv_ht implementation is tested with. The tests are

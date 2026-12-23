@@ -6,8 +6,8 @@
 #include <linux/bug.h>
 #include <linux/printk.h>
 
-#include "core/wq/pool_wq.h"
-#include "core/wq/shard_wq.h"
+#include "wq/pool_wq.h"
+#include "wq/shard_wq.h"
 
 /*
  * The two classes of work:

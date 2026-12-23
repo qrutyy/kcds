@@ -8,8 +8,8 @@
 #include <linux/prandom.h>
 #include <linux/spinlock.h>
 
-#include "core/wq/wq.h"
-#include "utils/kunit.h"
+#include "wq/wq.h"
+#include "common/kunit.h"
 
 #include "../lsv_kunit_ht.h"
 

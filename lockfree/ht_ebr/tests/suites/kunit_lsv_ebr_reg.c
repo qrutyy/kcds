@@ -28,11 +28,11 @@
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 
-#include "utils/kunit.h"
-#include "core/wq/wq.h"
-#include "utils/lock-free/ht_ebr/ht_ebr.h"
-#include "utils/lock-free/ht_ebr/ebr.h"
-#include "utils/lock-free/ht_ebr/tests/include_static/__static_kunit_lsv_ht.h"
+#include "common/kunit.h"
+#include "wq/wq.h"
+#include "lockfree/ht_ebr/ht_ebr.h"
+#include "lockfree/ht_ebr/ebr.h"
+#include "lockfree/ht_ebr/tests/include_static/__static_kunit_lsv_ht.h"
 
 #define EBR_TEST_WAIT_MS	30000
 #define EBR_TEST_KEYS		256

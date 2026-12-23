@@ -14,7 +14,7 @@
 #include <linux/types.h>
 
 #include "ht_dta.h"
-#include "core/wq/wq.h"
+#include "wq/wq.h"
 
 #define LSV_DTA_ANCHOR_THRESHOLD	5	/* drop an anchor every N live cells */
 

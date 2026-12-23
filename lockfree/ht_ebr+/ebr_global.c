@@ -36,8 +36,8 @@
 #include <linux/preempt.h>
 #include <linux/slab.h>
 
-#include "utils/lock-free/ht_ebr/ebr.h"
-#include "utils/lock-free/ht_ebr/tests/include_static/__static_kunit_lsv_ht.h"
+#include "lockfree/ht_ebr/ebr.h"
+#include "lockfree/ht_ebr/tests/include_static/__static_kunit_lsv_ht.h"
 
 /* A shared limbo list: a stack of cells linked through removed_link. */
 struct lsv_ebr_shared_limbo {

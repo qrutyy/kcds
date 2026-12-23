@@ -7,7 +7,7 @@
 
 #include <linux/hash.h>
 
-#include "utils/kunit.h"
+#include "common/kunit.h"
 
 #include "../lsv_kunit_ht.h"
 

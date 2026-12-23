@@ -2,9 +2,9 @@
 #define _LSV_HT_IMPL_TEST_H
 
 /* The EBR table (ebr+) for the shared lsv_ht tests: see ht_tests/lsv_kunit_ht.h. */
-#include "utils/lock-free/ht_ebr/ht_ebr.h"
-#include "utils/lock-free/ht_ebr/ebr.h"
-#include "utils/lock-free/ht_ebr/tests/include_static/__static_kunit_lsv_ht.h"
+#include "lockfree/ht_ebr/ht_ebr.h"
+#include "lockfree/ht_ebr/ebr.h"
+#include "lockfree/ht_ebr/tests/include_static/__static_kunit_lsv_ht.h"
 
 #define LSV_HT_IMPL_NAME		"ebr+"
 #define LSV_HT_HAS_RECOVERY		0

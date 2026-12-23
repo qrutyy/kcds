@@ -5,7 +5,7 @@
 #include <linux/stdarg.h>
 #include <linux/workqueue.h>
 
-#include "core/wq/pool_wq.h"
+#include "wq/pool_wq.h"
 
 #define LSV_POOL_WQ_NAME_SIZE 32
 

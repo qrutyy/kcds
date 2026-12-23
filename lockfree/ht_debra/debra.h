@@ -9,7 +9,7 @@
 #include <linux/stddef.h>
 #include <linux/types.h>
 
-#include "core/wq/wq.h"
+#include "wq/wq.h"
 #include "ht_debra.h"
 #include "atomic_ops.h"
 

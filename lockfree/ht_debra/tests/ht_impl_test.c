@@ -2,7 +2,7 @@
 #include <linux/jiffies.h>
 #include <kunit/test.h>
 
-#include "utils/lock-free/ht_tests/lsv_kunit_ht.h"
+#include "lockfree/ht_tests/lsv_kunit_ht.h"
 
 /*
  * An insertion parked in node_alloc(), its cell in hand: the operation is

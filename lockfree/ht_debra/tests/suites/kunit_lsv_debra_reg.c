@@ -28,11 +28,11 @@
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 
-#include "core/wq/shard_wq.h"
-#include "utils/kunit.h"
-#include "utils/lock-free/ht_debra/ht_debra.h"
-#include "utils/lock-free/ht_debra/debra.h"
-#include "utils/lock-free/ht_debra/tests/include_static/__static_kunit_lsv_ht.h"
+#include "wq/shard_wq.h"
+#include "common/kunit.h"
+#include "lockfree/ht_debra/ht_debra.h"
+#include "lockfree/ht_debra/debra.h"
+#include "lockfree/ht_debra/tests/include_static/__static_kunit_lsv_ht.h"
 
 #define DEBRA_TEST_WAIT_MS	30000
 #define DEBRA_TEST_KEYS		256
