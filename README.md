@@ -4,9 +4,9 @@
 blocking data structures for the Linux kernel, together with the safe memory
 reclamation (SMR) schemes they need and KUnit tests.
 
-It was split out of [ls-bdd](https://github.com/qrutyy/ls-bdd), where the
-structures serve as the block mapping index of a log-structured block device
-driver.
+It started in [ls-bdd](https://github.com/qrutyy/ls-bdd), a log-structured
+block device driver that uses the structures as its mapping index, and is now
+a standalone library. Keys are `u64`, values are opaque pointers.
 
 ## Contents
 
@@ -37,12 +37,54 @@ reclamation scheme and its own tests; the suites shared by all of them are in
 - Several SMR schemes behind one hash table interface.
 - KUnit suites (regression, stress, performance) that run against every hash
   table implementation.
-- No dependencies outside the kernel tree.
+- No dependencies outside the kernel tree, one Kbuild fragment to use it.
 
-## Status
+## Usage
 
-Extracted from ls-bdd, history preserved. The code still carries the `lsv_`
-prefix of its origin; there is no standalone build yet.
+kcds is built with Kbuild. Add it to your module as a git submodule and include
+`kcds.mk`:
+
+```bash
+git submodule add https://github.com/qrutyy/kcds src/kcds
+```
+
+```make
+# Kbuild of your module
+KCDS_MODE := lf          # lf (lock-free, default) or sy (lock-based)
+KCDS_HT   := debra       # dta (default), ebr, ebr+ or debra
+
+KCDS_DIR := kcds         # where kcds is, relative to this Kbuild
+include $(src)/$(KCDS_DIR)/kcds.mk
+
+mymod-objs += $(kcds-objs)
+```
+
+The fragment extends `ccflags-y` with the include paths, so sources include
+kcds headers by their path from the kcds root:
+
+```c
+#include "lockfree/skiplist.h"
+#include "wq/wq.h"
+```
+
+The hash table picked by `KCDS_HT` is behind the header named by the
+`KCDS_HT_IMPL_H` macro, so the code does not depend on the scheme:
+
+```c
+#include KCDS_HT_IMPL_H
+```
+
+KUnit suites are linked in when the kernel has KUnit; set `KCDS_TESTS := n` to
+leave them out.
+
+## Tests
+
+`make` builds `kcds.ko` with the suites of the selected table against the
+running kernel (or `KDIR=...`), `insmod kcds.ko` runs them:
+
+```bash
+make KCDS_HT=debra
+```
 
 ## License
 
