@@ -8,16 +8,16 @@
 #include <linux/rbtree.h>
 #include <linux/types.h>
 
-struct rbtree_node {
+struct kcds_rbtree_node {
 	struct rb_node node;
 	u64 key;
 	void *value;
 };
 
-struct rbtree {
+struct kcds_rbtree {
 	struct rb_root root;
 	u64 node_num;
-	//struct rbtree_node *last_el; can be added in future
+	//struct kcds_rbtree_node *last_el; can be added in future
 };
 
 /**
@@ -27,7 +27,7 @@ struct rbtree {
  *
  * @return rbtree structure
  */
-struct rbtree *rbtree_init(void);
+struct kcds_rbtree *kcds_rbtree_init(void);
 
 /**
  * Frees all the RB tree structure.
@@ -37,7 +37,7 @@ struct rbtree *rbtree_init(void);
  *
  * @return void
  */
-void rbtree_free(struct rbtree *rbt);
+void kcds_rbtree_free(struct kcds_rbtree *rbt);
 
 /**
  * Adds key-value pair into rb tree structure.
@@ -48,7 +48,7 @@ void rbtree_free(struct rbtree *rbt);
  *
  * @return void
  */
-void rbtree_add(struct rbtree *rbt, u64 key, void *value);
+void kcds_rbtree_add(struct kcds_rbtree *rbt, u64 key, void *value);
 
 /**
  * Removes the node from the rb tree structure.
@@ -59,7 +59,7 @@ void rbtree_add(struct rbtree *rbt, u64 key, void *value);
  * @return void
  * !Note: in case of successfull remove - deallocates the mem.
  */
-void rbtree_remove(struct rbtree *rbt, u64 key);
+void kcds_rbtree_remove(struct kcds_rbtree *rbt, u64 key);
 
 /**
  * Searches for node in general rb tree structure.
@@ -70,7 +70,7 @@ void rbtree_remove(struct rbtree *rbt, u64 key);
  *
  * @return node on success, NULL on fail
  */
-struct rbtree_node *rbtree_find_node(struct rbtree *rbt, u64 key);
+struct kcds_rbtree_node *kcds_rbtree_find_node(struct kcds_rbtree *rbt, u64 key);
 
 /**
  * Searches for node with greatest key smaller then provided one.
@@ -81,7 +81,7 @@ struct rbtree_node *rbtree_find_node(struct rbtree *rbt, u64 key);
  *
  * @return NULL on fail, node on success
  */
-struct rbtree_node *rbtree_prev(struct rbtree *rbt, u64 key, u64 *prev_key);
+struct kcds_rbtree_node *kcds_rbtree_prev(struct kcds_rbtree *rbt, u64 key, u64 *prev_key);
 
 /**
  * Simply gets the last node by iterating the right side of the tree.
@@ -92,6 +92,6 @@ struct rbtree_node *rbtree_prev(struct rbtree *rbt, u64 key, u64 *prev_key);
  *
  * @return NULL on fail, node on success
  */
-struct rbtree_node *rbtree_last(struct rbtree *rbt);
+struct kcds_rbtree_node *kcds_rbtree_last(struct kcds_rbtree *rbt);
 
 #endif

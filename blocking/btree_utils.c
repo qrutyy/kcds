@@ -68,7 +68,7 @@ static void *bval(struct btree_geo *geo, unsigned long *node, s32 n)
 	return (void *)node[geo->no_longs + n];
 }
 
-u64 btree_last_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key)
+u64 kcds_btree_last_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key)
 {
 	s32 height = head->height;
 	unsigned long *node = head->node;
@@ -82,7 +82,7 @@ u64 btree_last_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned l
 	return *bkey(geo, node, 0);
 }
 
-void *btree_get_next(struct btree_head *head, struct btree_geo *geo, unsigned long *key)
+void *kcds_btree_get_next(struct btree_head *head, struct btree_geo *geo, unsigned long *key)
 {
 	s32 i = 0, height = 0;
 	unsigned long *node = NULL, *oldnode = NULL;
@@ -132,7 +132,7 @@ miss:
 	return NULL;
 }
 
-void *btree_get_prev_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key, unsigned long *prev_key)
+void *kcds_btree_get_prev_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key, unsigned long *prev_key)
 {
 	s32 i = 0, height = 0;
 	unsigned long *node = NULL, *oldnode = NULL;

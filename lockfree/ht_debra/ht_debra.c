@@ -13,23 +13,23 @@
 #include "tests/include_static/__static_kunit_kcds_ht.h"
 
 /* An insertion is about to link its cell; KUnit stalls it here. */
-VISIBLE_IF_KUNIT void ht_kunit_cell_linking(struct kcds_lf_list_node *cell)
+VISIBLE_IF_KUNIT void kcds_ht_kunit_cell_linking(struct kcds_ht_cell *cell)
 {
-	KUNIT_STATIC_STUB_REDIRECT(ht_kunit_cell_linking, cell);
+	KUNIT_STATIC_STUB_REDIRECT(kcds_ht_kunit_cell_linking, cell);
 }
 
 /* one cell for every entry of the table: a byte here is a byte per entry */
-static_assert(sizeof(struct kcds_lf_list_node) == 32);
-static_assert(sizeof(struct kcds_lf_list) == sizeof(struct kcds_lf_list_node));
+static_assert(sizeof(struct kcds_ht_cell) == 32);
+static_assert(sizeof(struct kcds_ht_bucket) == sizeof(struct kcds_ht_cell));
 
 /*
  * Cells still linked were never retired, whatever their tags, so every cell
  * reachable from the head is freed here; retired ones are freed by kcds_debra_destroy().
  */
-static void lf_list_free(struct kcds_ht *ht, struct kcds_lf_list *list)
+static void lf_list_free(struct kcds_ht *ht, struct kcds_ht_bucket *list)
 {
-	struct kcds_lf_list_node *node;
-	struct kcds_lf_list_node *next;
+	struct kcds_ht_cell *node;
+	struct kcds_ht_cell *next;
 
 	for (node = kcds_ht_strip_mark(list->head.next); node != &ht->tail; node = next) {
 		next = kcds_ht_strip_mark(node->next);
@@ -43,16 +43,16 @@ static void lf_list_free(struct kcds_ht *ht, struct kcds_lf_list *list)
  * them. The unlinking participant retires the cells it bypassed. Every cell
  * the walk reaches is protected by the critical region of the operation.
  */
-static struct kcds_lf_list_node *lf_list_lookup(struct kcds_ht *ht, struct kcds_lf_list *list,
-					       u64 key, struct kcds_lf_list_node **left_out,
+static struct kcds_ht_cell *lf_list_lookup(struct kcds_ht *ht, struct kcds_ht_bucket *list,
+					       u64 key, struct kcds_ht_cell **left_out,
 					       int tid)
 {
-	struct kcds_lf_list_node *tail = &ht->tail;
+	struct kcds_ht_cell *tail = &ht->tail;
 	u32 retry_count = 0;
-	struct kcds_lf_list_node *left_next_snap;
-	struct kcds_lf_list_node *t_next;
-	struct kcds_lf_list_node *right;
-	struct kcds_lf_list_node *t;
+	struct kcds_ht_cell *left_next_snap;
+	struct kcds_ht_cell *t_next;
+	struct kcds_ht_cell *right;
+	struct kcds_ht_cell *t;
 
 	if (kcds_ht_key_is_reserved(key))
 		return NULL;
@@ -76,7 +76,7 @@ retry:
 		t = kcds_ht_strip_mark(t_next);
 		if (t == tail)
 			break;
-		ht_kunit_cell_reached(t);
+		kcds_ht_kunit_cell_reached(t);
 		t_next = READ_ONCE(t->next);
 	}
 
@@ -99,7 +99,7 @@ retry:
  * the last put drops the count to zero before the key is removed, so a zero
  * count means the value is being torn down and must not be resurrected.
  */
-static bool lf_node_ref_get(struct kcds_ht *ht, struct kcds_lf_list_node *node)
+static bool lf_node_ref_get(struct kcds_ht *ht, struct kcds_ht_cell *node)
 {
 	if (!ht->ops->value_get)
 		return true;
@@ -108,7 +108,7 @@ static bool lf_node_ref_get(struct kcds_ht *ht, struct kcds_lf_list_node *node)
 }
 
 /* An entry stands only as long as its value has a reference left. */
-static bool lf_node_is_dead(struct kcds_ht *ht, struct kcds_lf_list_node *node)
+static bool lf_node_is_dead(struct kcds_ht *ht, struct kcds_ht_cell *node)
 {
 	if (!ht->ops->value_is_dead)
 		return false;
@@ -121,8 +121,8 @@ static bool lf_node_is_dead(struct kcds_ht *ht, struct kcds_lf_list_node *node)
  * stood for and releases its reservation; the cell itself is unlinked and
  * retired by whichever traversal walks over it next.
  */
-static bool lf_node_mark_deleted(struct kcds_ht *ht, struct kcds_lf_list_node *node,
-				 struct kcds_lf_list_node *succ)
+static bool lf_node_mark_deleted(struct kcds_ht *ht, struct kcds_ht_cell *node,
+				 struct kcds_ht_cell *succ)
 {
 	if (kcds_ht_lcas(&node->next, succ, kcds_ht_mark_node(succ)) != succ)
 		return false;
@@ -136,9 +136,9 @@ static bool lf_node_mark_deleted(struct kcds_ht *ht, struct kcds_lf_list_node *n
  * whoever stumbles on it unpublishes it, so a remove that failed cannot leave
  * a key that can never be pinned and never be inserted again.
  */
-static void lf_node_drop_dead(struct kcds_ht *ht, struct kcds_lf_list_node *node)
+static void lf_node_drop_dead(struct kcds_ht *ht, struct kcds_ht_cell *node)
 {
-	struct kcds_lf_list_node *succ = READ_ONCE(node->next);
+	struct kcds_ht_cell *succ = READ_ONCE(node->next);
 
 	if (kcds_ht_has_mark(succ))
 		return;
@@ -150,7 +150,7 @@ static void lf_node_drop_dead(struct kcds_ht *ht, struct kcds_lf_list_node *node
  * A cell from node_alloc() given back unpublished: its value was made with an
  * initial reference for the caller the insertion would have returned it to.
  */
-static void lf_node_discard_new(struct kcds_ht *ht, struct kcds_lf_list_node *node)
+static void lf_node_discard_new(struct kcds_ht *ht, struct kcds_ht_cell *node)
 {
 	if (ht->ops->value_put_new)
 		ht->ops->value_put_new(node, ht->ctx);
@@ -166,14 +166,14 @@ static void lf_node_discard_new(struct kcds_ht *ht, struct kcds_lf_list_node *no
  *
  * |no_cell| reports a call that node_alloc() turned away.
  */
-static void *lf_list_insert_or_inc(struct kcds_ht *ht, struct kcds_lf_list *list, u64 key,
+static void *lf_list_insert_or_inc(struct kcds_ht *ht, struct kcds_ht_bucket *list, u64 key,
 				   bool *is_new, bool *no_cell, int tid)
 {
-	struct kcds_lf_list_node *new_node = NULL;
+	struct kcds_ht_cell *new_node = NULL;
 	void *value = NULL;
 	u32 retry_cnt = 0;
-	struct kcds_lf_list_node *right;
-	struct kcds_lf_list_node *left;
+	struct kcds_ht_cell *right;
+	struct kcds_ht_cell *left;
 
 	*is_new = false;
 	*no_cell = false;
@@ -216,7 +216,7 @@ static void *lf_list_insert_or_inc(struct kcds_ht *ht, struct kcds_lf_list *list
 
 		/* |left| and |right| are protected by the region; the CAS validates them */
 		new_node->next = right;
-		ht_kunit_cell_linking(new_node);
+		kcds_ht_kunit_cell_linking(new_node);
 		if (kcds_ht_lcas(&left->next, right, new_node) == right) {
 			*is_new = true;
 			return new_node->value;
@@ -234,13 +234,13 @@ static void *lf_list_insert_or_inc(struct kcds_ht *ht, struct kcds_lf_list *list
 	return value;
 }
 
-static struct kcds_lf_list_node *lf_list_insert(struct kcds_ht *ht, struct kcds_lf_list *list,
-					       struct kcds_lf_list_node *new_node, u64 key,
+static struct kcds_ht_cell *lf_list_insert(struct kcds_ht *ht, struct kcds_ht_bucket *list,
+					       struct kcds_ht_cell *new_node, u64 key,
 					       int tid)
 {
 	u32 retry_cnt = 0;
-	struct kcds_lf_list_node *right;
-	struct kcds_lf_list_node *left;
+	struct kcds_ht_cell *right;
+	struct kcds_ht_cell *left;
 
 	for (;;) {
 		if (++retry_cnt > KCDS_HT_MAX_LOOKUP_RETRIES)
@@ -264,12 +264,12 @@ static struct kcds_lf_list_node *lf_list_insert(struct kcds_ht *ht, struct kcds_
  * the cell retires it. A refcounted entry is removed only once its value has
  * no reference left, see kcds_ht_remove().
  */
-static bool lf_list_remove(struct kcds_ht *ht, struct kcds_lf_list *list, u64 key, int tid)
+static bool lf_list_remove(struct kcds_ht *ht, struct kcds_ht_bucket *list, u64 key, int tid)
 {
 	u32 retry_cnt = 0;
-	struct kcds_lf_list_node *right_succ;
-	struct kcds_lf_list_node *right;
-	struct kcds_lf_list_node *left;
+	struct kcds_ht_cell *right_succ;
+	struct kcds_ht_cell *right;
+	struct kcds_ht_cell *left;
 
 	for (;;) {
 		if (++retry_cnt > KCDS_HT_MAX_LOOKUP_RETRIES)
@@ -329,7 +329,7 @@ static int hash_ll_init(struct kcds_ht *ht)
 	return 0;
 }
 
-struct kcds_ht *kcds_ht_alloc_and_init(u64 size, void *ctx, const struct kcds_lf_list_ops *ops)
+struct kcds_ht *kcds_ht_alloc_and_init(u64 size, void *ctx, const struct kcds_ht_cell_ops *ops)
 {
 	struct kcds_ht *ht;
 	int rc;
@@ -426,10 +426,10 @@ void *kcds_ht_insert_or_inc_ref(struct kcds_ht *ht, u64 key, bool *is_new)
 	return value;
 }
 
-struct kcds_lf_list_node *kcds_ht_insert_node(struct kcds_ht *ht, u64 key,
-					    struct kcds_lf_list_node *node)
+struct kcds_ht_cell *kcds_ht_insert_node(struct kcds_ht *ht, u64 key,
+					    struct kcds_ht_cell *node)
 {
-	struct kcds_lf_list_node *cell;
+	struct kcds_ht_cell *cell;
 	int tid;
 
 	/* the list is sorted by node->key */
@@ -453,8 +453,8 @@ struct kcds_lf_list_node *kcds_ht_insert_node(struct kcds_ht *ht, u64 key,
 
 void *kcds_ht_find_value(struct kcds_ht *ht, u64 key)
 {
-	struct kcds_lf_list_node *node;
-	struct kcds_lf_list_node *left;
+	struct kcds_ht_cell *node;
+	struct kcds_ht_cell *left;
 	void *value = NULL;
 	int tid;
 

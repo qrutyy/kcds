@@ -41,7 +41,7 @@
 
 /* A shared limbo list: a stack of cells linked through removed_link. */
 struct kcds_ebr_shared_limbo {
-	struct kcds_lf_list_node *head;
+	struct kcds_ht_cell *head;
 } ____cacheline_aligned;
 
 /* Per-participant state, its owner's alone: what paces its attempts to advance. */
@@ -78,10 +78,10 @@ struct kcds_ebr_limbo_state {
 static bool ebr_try_advance(struct kcds_ebr_state *ebr, u32 *freed)
 {
 	struct kcds_ebr_limbo_state *limbo = ebr->limbo;
-	struct kcds_lf_list_node *oldest;
+	struct kcds_ht_cell *oldest;
 	u64 e = atomic64_read(&ebr->epoch);
 
-	if (!ebr_all_observed(ebr, e))
+	if (!kcds_ebr_all_observed(ebr, e))
 		return false;
 
 	preempt_disable();
@@ -99,13 +99,13 @@ static bool ebr_try_advance(struct kcds_ebr_state *ebr, u32 *freed)
 
 	/* e - 1 mod 3, which is e + 2 mod 3: e never wraps, being a u64 */
 	oldest = xchg(&limbo->list[(e + 2) % KCDS_EBR_NR_EPOCHS].head, NULL);
-	/* pairs with ebr_retire_span(): the list is gone before the epoch moves on */
+	/* pairs with kcds_ebr_retire_span(): the list is gone before the epoch moves on */
 	atomic64_set_release(&ebr->epoch, e + 1);
 	/* the next advancer finds the epoch at e + 1 */
 	atomic_set_release(&limbo->advancing, 0);
 	preempt_enable();
 
-	*freed += ebr_chain_free(ebr, oldest);
+	*freed += kcds_ebr_chain_free(ebr, oldest);
 	return true;
 }
 
@@ -121,16 +121,16 @@ static bool ebr_try_advance(struct kcds_ebr_state *ebr, u32 *freed)
  * most. For the same reason the head cannot come back to the same value
  * between the load and the compare-and-swap: no ABA.
  */
-void ebr_retire_span(struct kcds_ebr_state *ebr, int tid,
-		     struct kcds_lf_list_node *first, struct kcds_lf_list_node *last)
+void kcds_ebr_retire_span(struct kcds_ebr_state *ebr, int tid,
+		     struct kcds_ht_cell *first, struct kcds_ht_cell *last)
 {
 	/* pairs with ebr_try_advance(): what an advance to e detached is gone */
 	u64 e = atomic64_read_acquire(&ebr->epoch);
-	struct kcds_lf_list_node **head = &ebr->limbo->list[e % KCDS_EBR_NR_EPOCHS].head;
-	struct kcds_lf_list_node *chain = kcds_ht_strip_mark(first);
-	struct kcds_lf_list_node *node = chain;
-	struct kcds_lf_list_node *next;
-	struct kcds_lf_list_node *old;
+	struct kcds_ht_cell **head = &ebr->limbo->list[e % KCDS_EBR_NR_EPOCHS].head;
+	struct kcds_ht_cell *chain = kcds_ht_strip_mark(first);
+	struct kcds_ht_cell *node = chain;
+	struct kcds_ht_cell *next;
+	struct kcds_ht_cell *old;
 	u32 cnt = 1;
 
 	for (;;) {
@@ -169,13 +169,13 @@ static u32 ebr_reclaim_quiescent(struct kcds_ebr_state *ebr)
  * of its own to check: they are freed by whichever advance comes two epochs
  * later, its own or not.
  */
-u32 ebr_op_end(struct kcds_ht *ht, int tid, bool no_cell)
+u32 kcds_ebr_op_end(struct kcds_ht *ht, int tid, bool no_cell)
 {
 	struct kcds_ebr_state *ebr = ht->ebr;
 	struct kcds_ebr_pacing_rec *loc = &ebr->limbo->rec[tid];
 	bool paced;
 
-	ebr_exit(ebr, tid);
+	kcds_ebr_exit(ebr, tid);
 	paced = ++loc->op_cnt % KCDS_EBR_ADVANCE_FREQ == 0;
 
 	if (no_cell || paced || loc->retired >= KCDS_EBR_RETIRE_THRESHOLD ||
@@ -192,11 +192,11 @@ u32 ebr_op_end(struct kcds_ht *ht, int tid, bool no_cell)
  * advanced the epoch as far as it could, and with it freed whatever any
  * participant had retired long enough ago.
  */
-void ebr_request_reclaim(struct kcds_ebr_state *ebr, int my_tid)
+void kcds_ebr_request_reclaim(struct kcds_ebr_state *ebr, int my_tid)
 {
 }
 
-int ebr_limbo_alloc(struct kcds_ebr_state *ebr)
+int kcds_ebr_limbo_alloc(struct kcds_ebr_state *ebr)
 {
 	struct kcds_ebr_limbo_state *limbo;
 
@@ -210,28 +210,28 @@ int ebr_limbo_alloc(struct kcds_ebr_state *ebr)
 }
 
 /* Nothing runs on the table any more, and nothing was queued on its behalf. */
-void ebr_limbo_destroy(struct kcds_ebr_state *ebr)
+void kcds_ebr_limbo_destroy(struct kcds_ebr_state *ebr)
 {
 	struct kcds_ebr_limbo_state *limbo = ebr->limbo;
 	unsigned int i;
 
 	for (i = 0; i < KCDS_EBR_NR_EPOCHS; i++)
-		ebr_chain_free(ebr, limbo->list[i].head);
+		kcds_ebr_chain_free(ebr, limbo->list[i].head);
 
 	kvfree(limbo);
 	ebr->limbo = NULL;
 }
 
-size_t ebr_limbo_mem_usage(const struct kcds_ebr_state *ebr)
+size_t kcds_ebr_limbo_mem_usage(const struct kcds_ebr_state *ebr)
 {
 	return struct_size(ebr->limbo, rec, ebr->nr_threads);
 }
 
 #if IS_ENABLED(CONFIG_KUNIT)
 /* Cells waiting in limbo. Only while no operation runs: the lists are walked. */
-u32 ht_ebr_limbo_total(const struct kcds_ht *ht)
+u32 kcds_ht_ebr_limbo_total(const struct kcds_ht *ht)
 {
-	struct kcds_lf_list_node *node;
+	struct kcds_ht_cell *node;
 	u32 total = 0;
 	unsigned int i;
 
@@ -243,8 +243,8 @@ u32 ht_ebr_limbo_total(const struct kcds_ht *ht)
 	return total;
 }
 
-/* No reclaim request is ever queued: see ebr_request_reclaim(). */
-bool ht_kunit_reclaim_requests_pending(const struct kcds_ht *ht)
+/* No reclaim request is ever queued: see kcds_ebr_request_reclaim(). */
+bool kcds_ht_kunit_reclaim_requests_pending(const struct kcds_ht *ht)
 {
 	return false;
 }

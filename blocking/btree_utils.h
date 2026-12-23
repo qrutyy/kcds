@@ -5,10 +5,10 @@
 
 #include <linux/btree.h>
 
-#define LONG_PER_U64 (64 / BITS_PER_LONG) // only 64-bit systems are supported
-#define MAX_KEYLEN (2 * LONG_PER_U64)
+#define KCDS_BTREE_LONG_PER_U64 (64 / BITS_PER_LONG) // only 64-bit systems are supported
+#define KCDS_BTREE_MAX_KEYLEN (2 * KCDS_BTREE_LONG_PER_U64)
 
-struct btree {
+struct kcds_btree {
 	struct btree_head *head;
 };
 
@@ -31,7 +31,7 @@ struct btree_geo {
  *
  * @return The smallest key (u64) in the B-tree, or 0 if the tree is empty.
  */
-u64 btree_last_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key);
+u64 kcds_btree_last_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key);
 
 /**
  * Finds the key-value pair immediately succeeding the given key in the B-tree.
@@ -49,7 +49,7 @@ u64 btree_last_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned l
  * no successor is found (e.g., input key is the largest, tree is empty,
  * key is zero, or an internal search miss occurs).
  */
-void *btree_get_next(struct btree_head *head, struct btree_geo *geo, unsigned long *key);
+void *kcds_btree_get_next(struct btree_head *head, struct btree_geo *geo, unsigned long *key);
 
 /**
  * Finds the key-value pair immediately preceding the given key in the B-tree.
@@ -68,6 +68,6 @@ void *btree_get_next(struct btree_head *head, struct btree_geo *geo, unsigned lo
  * no predecessor is found (e.g., input key is the smallest, tree is empty,
  * key is zero, or an internal search miss occurs).
  */
-void *btree_get_prev_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key, unsigned long *prev_key);
+void *kcds_btree_get_prev_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key, unsigned long *prev_key);
 
 #endif

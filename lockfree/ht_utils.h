@@ -6,13 +6,13 @@
 #include <linux/limits.h>
 #include <linux/types.h>
 
-/* Tag in kcds_lf_list_node::next: 0x1 marks the cell deleted (Harris). */
+/* Tag in kcds_ht_cell::next: 0x1 marks the cell deleted (Harris). */
 #define kcds_ht_lcas(ptr, old, new) \
 	((__typeof__(*(ptr)))cmpxchg((ptr), (old), (new)))
 
-#define kcds_ht_mark_node(x)	((struct kcds_lf_list_node *)((uintptr_t)(x) | 0x1UL))
+#define kcds_ht_mark_node(x)	((struct kcds_ht_cell *)((uintptr_t)(x) | 0x1UL))
 #define kcds_ht_has_mark(x)	(!!((uintptr_t)(x) & 0x1UL))
-#define kcds_ht_strip_mark(x)	((struct kcds_lf_list_node *)((uintptr_t)(x) & ~0x1UL))
+#define kcds_ht_strip_mark(x)	((struct kcds_ht_cell *)((uintptr_t)(x) & ~0x1UL))
 
 #define KCDS_HT_MAX_LOOKUP_RETRIES	100
 #define KCDS_HT_DEF_BUCKET_LOAD_FACTOR	10
@@ -25,8 +25,8 @@
 #define KCDS_HT_KEY_TAIL_SENTINEL U64_MAX
 
 struct kcds_ht;
-struct kcds_lf_list_node;
-struct kcds_lf_list_ops;
+struct kcds_ht_cell;
+struct kcds_ht_cell_ops;
 
 static inline bool kcds_ht_key_is_reserved(u64 key)
 {
@@ -38,7 +38,7 @@ static inline bool kcds_ht_key_is_reserved(u64 key)
  * compare-and-swap [DtA] relies on, -EINVAL on inconsistent ops, -ENOMEM on
  * allocation failure.
  */
-struct kcds_ht *kcds_ht_alloc_and_init(u64 size, void *ctx, const struct kcds_lf_list_ops *ops);
+struct kcds_ht *kcds_ht_alloc_and_init(u64 size, void *ctx, const struct kcds_ht_cell_ops *ops);
 
 /*
  * Once no operation runs on the table, from any thread, a participant's
@@ -68,8 +68,8 @@ void *kcds_ht_insert_or_inc_ref(struct kcds_ht *ht, u64 key, bool *is_new);
  * it to tell insertion from an existing key and must not be dereferenced.
  * NULL is a third outcome, a spurious failure that inserted nothing.
  */
-struct kcds_lf_list_node *kcds_ht_insert_node(struct kcds_ht *ht, u64 key,
-					    struct kcds_lf_list_node *node);
+struct kcds_ht_cell *kcds_ht_insert_node(struct kcds_ht *ht, u64 key,
+					    struct kcds_ht_cell *node);
 
 /*
  * The remove that follows the last put of a value: unpublishes the key only

@@ -4,7 +4,7 @@
  * Last modified by Mikhail Gavrilenko on 11.03.25
  * Changes:
  * Add remove, get_last, get_prev methods
- * Fixed some issues with remove. Modified the TAIL_VALUE and data types that
+ * Fixed some issues with remove. Modified the KCDS_SKIPLIST_TAIL_VALUE and data types that
  * appear in structur. Implement lock-free concurrency. (@chen--oRanGe)
  *
  * Added safe memory reclamation based on a lock-free stack.
@@ -16,14 +16,14 @@
 #include "marked_pointers.h"
 #include "atomic_ops.h"
 
-#define GET_NODE(x) ((struct skiplist_node *)(x))
+#define GET_NODE(x) ((struct kcds_skiplist_node *)(x))
 // cleans the pointer from the mark
-#define STRIP_MARK(x) ((struct skiplist_node *)STRIP_TAG((x), 0x1))
+#define STRIP_MARK(x) ((struct kcds_skiplist_node *)KCDS_STRIP_TAG((x), 0x1))
 // check marked_pointers if you are confused
 
 /**
  * Adds the node to removed stack by replacing the head with the node.
- * It is used only inside the skiplist_remove function to decrease possible corruption cases.
+ * It is used only inside the kcds_skiplist_remove function to decrease possible corruption cases.
  * Theorethically - it can be used in lookup, when the physical help/unlink happens, but thats a Jimmy Neutron's task.
  *
  * !Note: uses s64, bc of the atomic64_t removed_stack_head. We provide atomic head update.
@@ -34,7 +34,7 @@
  *
  * @return void
  */
-static void add_to_removed_stack(struct skiplist *sl, struct skiplist_node *node)
+static void add_to_removed_stack(struct kcds_skiplist *sl, struct kcds_skiplist_node *node)
 {
 	BUG_ON(!sl);
 
@@ -45,11 +45,11 @@ static void add_to_removed_stack(struct skiplist *sl, struct skiplist_node *node
 	if (!node)
 		return;
 
-	old_head = ATOMIC_LREAD(&sl->removed_stack_head);
+	old_head = KCDS_ATOMIC_LREAD(&sl->removed_stack_head);
 
 	do {
-		node->removed_link = (struct skiplist_node *)old_head; // Set next pointer
-		current_head_val = ATOMIC_LCAS(&sl->removed_stack_head, old_head, new_head);
+		node->removed_link = (struct kcds_skiplist_node *)old_head; // Set next pointer
+		current_head_val = KCDS_ATOMIC_LCAS(&sl->removed_stack_head, old_head, new_head);
 
 		if (current_head_val == old_head)
 			break; // Success
@@ -69,7 +69,7 @@ static void add_to_removed_stack(struct skiplist *sl, struct skiplist_node *node
  *
  * Uses atomic increment for setting up the max_lvl variable.
  */
-static s32 random_levels(struct skiplist *sl)
+static s32 random_levels(struct kcds_skiplist *sl)
 {
 	BUG_ON(!sl);
 
@@ -79,11 +79,11 @@ static s32 random_levels(struct skiplist *sl)
 
 	if (levels == 0)
 		return 1;
-	if (levels > MAX_LVL)
-		levels = MAX_LVL;
-	if (levels > ATOMIC_LREAD(&sl->max_lvl)) {
-		ATOMIC_INC(&sl->max_lvl);
-		levels = ATOMIC_LREAD(&sl->max_lvl);
+	if (levels > KCDS_SKIPLIST_MAX_LVL)
+		levels = KCDS_SKIPLIST_MAX_LVL;
+	if (levels > KCDS_ATOMIC_LREAD(&sl->max_lvl)) {
+		KCDS_ATOMIC_INC(&sl->max_lvl);
+		levels = KCDS_ATOMIC_LREAD(&sl->max_lvl);
 		pr_debug("Skiplist(random_levels): increased high water mark to %d\n", levels);
 	}
 
@@ -95,10 +95,10 @@ static s32 random_levels(struct skiplist *sl)
  * In our case - node is a tower. Node's next - is an array of next nodes.
  * - !size_t array for safe pointer storage.
  */
-static struct skiplist_node *node_alloc(u64 key, void *value, s32 height, struct kmem_cache *node_cache)
+static struct kcds_skiplist_node *node_alloc(u64 key, void *value, s32 height, struct kmem_cache *node_cache)
 {
-	BUG_ON(height <= 0 || height > MAX_LVL || !node_cache);
-	struct skiplist_node *node = NULL;
+	BUG_ON(height <= 0 || height > KCDS_SKIPLIST_MAX_LVL || !node_cache);
+	struct kcds_skiplist_node *node = NULL;
 
 	node = kmem_cache_zalloc(node_cache, GFP_KERNEL);
 	if (!node)
@@ -116,18 +116,18 @@ alloc_fail:
 	return NULL;
 }
 
-struct skiplist *skiplist_init(struct kmem_cache *node_cache)
+struct kcds_skiplist *kcds_skiplist_init(struct kmem_cache *node_cache)
 {
 	BUG_ON(!node_cache);
-	struct skiplist *sl = NULL;
+	struct kcds_skiplist *sl = NULL;
 
-	sl = kzalloc(sizeof(struct skiplist), GFP_KERNEL);
+	sl = kzalloc(sizeof(struct kcds_skiplist), GFP_KERNEL);
 	if (!sl)
 		goto alloc_fail;
 
 	atomic64_set(&sl->max_lvl, 1);
 	atomic64_set(&sl->removed_stack_head, 0);
-	sl->head = node_alloc(HEAD_KEY, HEAD_VALUE, MAX_LVL, node_cache);
+	sl->head = node_alloc(KCDS_SKIPLIST_HEAD_KEY, KCDS_SKIPLIST_HEAD_VALUE, KCDS_SKIPLIST_MAX_LVL, node_cache);
 
 	return sl;
 
@@ -136,13 +136,13 @@ alloc_fail:
 	return NULL;
 }
 
-void skiplist_free(struct skiplist *sl, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
+void kcds_skiplist_free(struct kcds_skiplist *sl, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
 {
 	BUG_ON(!value_cache || !node_cache || !sl);
 
-	struct skiplist_node *node = NULL;
-	struct skiplist_node *next = NULL;
-	struct skiplist_node *removed_node_head = NULL;
+	struct kcds_skiplist_node *node = NULL;
+	struct kcds_skiplist_node *next = NULL;
+	struct kcds_skiplist_node *removed_node_head = NULL;
 
 	node = GET_NODE(sl->head->next[0]);
 	while (node) {
@@ -154,7 +154,7 @@ void skiplist_free(struct skiplist *sl, struct kmem_cache *node_cache, struct km
 		node = next;
 	}
 
-	removed_node_head = (struct skiplist_node *)ATOMIC_LSWAP(&sl->removed_stack_head, 0);
+	removed_node_head = (struct kcds_skiplist_node *)KCDS_ATOMIC_LSWAP(&sl->removed_stack_head, 0);
 
 	pr_debug("Freeing nodes from the removed stack...\n");
 	node = removed_node_head;
@@ -186,7 +186,7 @@ void skiplist_free(struct skiplist *sl, struct kmem_cache *node_cache, struct km
 	pr_info("Skiplist: Destroyed node_cache\n");
 }
 
-bool skiplist_is_empty(struct skiplist *sl)
+bool kcds_skiplist_is_empty(struct kcds_skiplist *sl)
 {
 	BUG_ON(!sl);
 	return sl->head->next[0] == 0;
@@ -195,25 +195,25 @@ bool skiplist_is_empty(struct skiplist *sl)
 /**
  * The `find_preds` function searches for nodes in a skiplist that precede and
  * follow a node with a given key, traversing levels from top to bottom. If a
- * node is logically removed (marked), it is either skipped (with `DONT_UNLINK`)
+ * node is logically removed (marked), it is either skipped (with `KCDS_DONT_UNLINK`)
  * or physically removed (with `unlink`). For each node, its key is checked, and
  * if it matches the target key, the node is returned. If the node is not found,
  * `NULL` is returned, and the place for inserting a new node is stored in the
  * `preds` and `succs` arrays.
  */
-static struct skiplist_node *find_preds(struct skiplist_node **preds, struct skiplist_node **succs, s32 n, struct skiplist *sl,
-					u64 key, enum unlink unlink)
+static struct kcds_skiplist_node *find_preds(struct kcds_skiplist_node **preds, struct kcds_skiplist_node **succs, s32 n, struct kcds_skiplist *sl,
+					u64 key, enum kcds_unlink unlink)
 {
-	struct skiplist_node *pred = NULL;
-	struct skiplist_node *node = NULL;
+	struct kcds_skiplist_node *pred = NULL;
+	struct kcds_skiplist_node *node = NULL;
 	int d = -1;
 	size_t next, other = 0;
 
 	pred = sl->head;
-	pr_debug("find_preds: searching for key %lld in skiplist (head: %p, max_lvl: %lld)\n", key, pred, ATOMIC_LREAD(&sl->max_lvl));
+	pr_debug("find_preds: searching for key %lld in skiplist (head: %p, max_lvl: %lld)\n", key, pred, KCDS_ATOMIC_LREAD(&sl->max_lvl));
 
 	// Traverse the levels of sl from the top level to the bottom
-	for (ssize_t level = ATOMIC_LREAD(&sl->max_lvl) - 1; level >= 0; --level) {
+	for (ssize_t level = KCDS_ATOMIC_LREAD(&sl->max_lvl) - 1; level >= 0; --level) {
 		if (!pred) {
 			pr_debug("find_preds: pred is NULL at level %ld\n", level);
 			BUG();
@@ -227,19 +227,19 @@ static struct skiplist_node *find_preds(struct skiplist_node **preds, struct ski
 		if (next == 0 && level >= n)
 			continue;
 
-		if (HAS_MARK(next)) {
+		if (KCDS_HAS_MARK(next)) {
 			pr_debug("Level %zd: encountered marked node %p, retrying\n", level, GET_NODE(next));
-			BUG_ON(!(level == pred->height - 1 || HAS_MARK(pred->next[level + 1])));
+			BUG_ON(!(level == pred->height - 1 || KCDS_HAS_MARK(pred->next[level + 1])));
 			// Retry, because next is about to be removed (ftm is logically removed)
 			return find_preds(preds, succs, n, sl, key, unlink);
 		}
 
 		node = GET_NODE(next);
-		while (node != NULL && level < node->height && node->height <= MAX_LVL) {
+		while (node != NULL && level < node->height && node->height <= KCDS_SKIPLIST_MAX_LVL) {
 			next = node->next[level];
 			// A tag means a node is logically removed but not physically unlinked yet
-			while (HAS_MARK(next)) {
-				if (unlink == DONT_UNLINK) {
+			while (KCDS_HAS_MARK(next)) {
+				if (unlink == KCDS_DONT_UNLINK) {
 					// Skip over logically removed nodes and remove the marks
 					node = STRIP_MARK(next);
 					pr_debug("Skipping marked node: now at %p\n", node);
@@ -249,11 +249,11 @@ static struct skiplist_node *find_preds(struct skiplist_node **preds, struct ski
 				} else {
 					// Unlink logically removed nodes.
 					pr_debug("Unlinking node: pred = %p, node = %p, new_next = %p\n", pred, node, STRIP_MARK(next));
-					other = SYNC_LCAS(&pred->next[level], (size_t)node, STRIP_MARK(next));
+					other = KCDS_SYNC_LCAS(&pred->next[level], (size_t)node, STRIP_MARK(next));
 					if (other == (size_t)node) {
 						node = STRIP_MARK(next);
 					} else {
-						if (HAS_MARK(other)) {
+						if (KCDS_HAS_MARK(other)) {
 							pr_debug("CAS failed due to marked node, retrying");
 							return find_preds(preds, succs, n, sl, key, unlink);
 						}
@@ -302,11 +302,11 @@ static struct skiplist_node *find_preds(struct skiplist_node **preds, struct ski
 	return NULL;
 }
 
-struct skiplist_node *skiplist_find_node(struct skiplist *sl, u64 key)
+struct kcds_skiplist_node *kcds_skiplist_find_node(struct kcds_skiplist *sl, u64 key)
 {
-	struct skiplist_node *node = NULL;
+	struct kcds_skiplist_node *node = NULL;
 
-	node = find_preds(NULL, NULL, 0, sl, key, DONT_UNLINK);
+	node = find_preds(NULL, NULL, 0, sl, key, KCDS_DONT_UNLINK);
 	if (!node)
 		pr_debug("Skiplist(sl_lookup): no node in the skiplist matched the key");
 
@@ -317,13 +317,13 @@ struct skiplist_node *skiplist_find_node(struct skiplist *sl, u64 key)
  * Gets last node just by iterating at the level 0.
  * If some node has mark -> remove the mark and skip it.
  */
-u64 skiplist_last(struct skiplist *sl)
+u64 kcds_skiplist_last(struct kcds_skiplist *sl)
 {
 	BUG_ON(!sl);
 	return sl->last_key;
 }
 
-static void *update_node(struct skiplist_node *node, void *new_val)
+static void *update_node(struct kcds_skiplist_node *node, void *new_val)
 {
 	void *old_val = NULL;
 
@@ -339,7 +339,7 @@ static void *update_node(struct skiplist_node *node, void *new_val)
 	  * If another thread removed the node but it is not unlinked yet and we used a SWAP, we could replace 0 with our value.
 	  * Then another thread that is updating the value could think it succeeded and return our value even though it should return 0.
 	  */
-	if (old_val == SYNC_LCAS(&node->value, old_val, new_val)) {
+	if (old_val == KCDS_SYNC_LCAS(&node->value, old_val, new_val)) {
 		pr_debug("Skilist(update_node): the CAS succeeded. updated the value of the node\n");
 		return old_val;
 	}
@@ -348,18 +348,18 @@ static void *update_node(struct skiplist_node *node, void *new_val)
 	return update_node(node, new_val); // tail call (retry)
 }
 
-struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value, struct kmem_cache *node_cache,
+struct kcds_skiplist_node *kcds_skiplist_insert(struct kcds_skiplist *sl, u64 key, void *value, struct kmem_cache *node_cache,
 				      struct kmem_cache *value_cache)
 {
 	pr_debug("Skiplist(insert): key %lld skiplist %p\n", key, sl);
 	pr_debug("Skiplist(insert): new value %p\n", value);
 	BUG_ON(!value);
 
-	struct skiplist_node *preds[MAX_LVL];
-	struct skiplist_node *nexts[MAX_LVL];
-	struct skiplist_node *new_node = NULL;
-	struct skiplist_node *old_node = NULL;
-	struct skiplist_node *pred = NULL;
+	struct kcds_skiplist_node *preds[KCDS_SKIPLIST_MAX_LVL];
+	struct kcds_skiplist_node *nexts[KCDS_SKIPLIST_MAX_LVL];
+	struct kcds_skiplist_node *new_node = NULL;
+	struct kcds_skiplist_node *old_node = NULL;
+	struct kcds_skiplist_node *pred = NULL;
 	void *ret_val = NULL;
 	size_t other, old_next, next = 0;
 	s32 n;
@@ -369,7 +369,7 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value,
 	pr_debug("last: %lld\n", sl->last_key);
 
 	n = random_levels(sl);
-	old_node = find_preds(preds, nexts, n, sl, key, ASSIST_UNLINK);
+	old_node = find_preds(preds, nexts, n, sl, key, KCDS_ASSIST_UNLINK);
 
 	// If there is already an node in the skiplist that matches the key just update its value.
 	if (old_node != NULL) {
@@ -377,7 +377,7 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value,
 		if (IS_ERR(ret_val)) {
 			if (PTR_ERR(ret_val) == -EAGAIN) {
 				pr_debug("Skiplist(insert): update_node failed CAS for key %lld, retrying insert.\n", key);
-				return skiplist_insert(sl, key, value, node_cache, value_cache); // tail call
+				return kcds_skiplist_insert(sl, key, value, node_cache, value_cache); // tail call
 			} else {
 				pr_warn("Skiplist(insert): update_node returned unexpected error %ld for key %lld\n", PTR_ERR(ret_val),
 					key);
@@ -385,7 +385,7 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value,
 			}
 		} else if (ret_val == NULL) {
 			pr_debug("Skiplist(insert): update_node returned NULL for key %lld (node likely removed), retrying insert.\n", key);
-			return skiplist_insert(sl, key, value, node_cache, value_cache); // tail call
+			return kcds_skiplist_insert(sl, key, value, node_cache, value_cache); // tail call
 		} else {
 			pr_debug("Skiplist(insert): Successfully updated node %p (key %lld). Old value was %p.\n", old_node, key, ret_val);
 
@@ -417,17 +417,17 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value,
 	  * After new_node is inserted into the bottom level it is officially part of the skiplist.
 	  * Can lead to bugs i guess...
 	  */
-	pred = (struct skiplist_node *)preds[0];
+	pred = (struct kcds_skiplist_node *)preds[0];
 	next = (size_t)nexts[0];
 	new_node->next[0] = (size_t)next;
 
 	pr_debug("Before cas: next = %zx, new_node = %p\n", next, new_node);
-	other = SYNC_LCAS(&pred->next[0], next,
+	other = KCDS_SYNC_LCAS(&pred->next[0], next,
 			  new_node); // does it change only the lower one?
 	if (other != next) {
 		pr_debug("Skiplist(insert): failed to change pred's link: expected %zx found %zx\n", next, other);
 		kfree(new_node);
-		return skiplist_insert(sl, key, value, node_cache, value_cache); // retry
+		return kcds_skiplist_insert(sl, key, value, node_cache, value_cache); // retry
 	}
 	pr_debug("Skiplist(insert): other = %zx new_node = %p next = %zx, pred = %p\n", other, new_node, next, pred);
 	pr_debug("Skiplist(insert): successfully inserted a new node %p at the bottom level\n", new_node);
@@ -436,16 +436,16 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value,
 
 	// Basically - link the prev nodes, that were found in find_preds with
 	// the new "nexts".
-	BUG_ON(new_node->height > MAX_LVL);
+	BUG_ON(new_node->height > KCDS_SKIPLIST_MAX_LVL);
 	for (size_t level = 1; level < new_node->height; ++level) {
 		pr_debug("Skiplist(insert): inserting the new node %p at level %ld\n", new_node, level);
 		do {
 			pred = preds[level];
 			next = (size_t)nexts[level];
-			BUG_ON(!(new_node->next[level] == (size_t)nexts[level] || new_node->next[level] == MARK_NODE(nexts[level])));
+			BUG_ON(!(new_node->next[level] == (size_t)nexts[level] || new_node->next[level] == KCDS_MARK_NODE(nexts[level])));
 			pr_debug("Skiplist(insert): attempting to insert the new node between %p and %p\n", pred, nexts[level]);
 
-			other = SYNC_LCAS(&pred->next[level], next, new_node);
+			other = KCDS_SYNC_LCAS(&pred->next[level], next, new_node);
 			/** despite other info, ibm sets the return as "initial value of the
 			  * variable that __p points to successfully linked new_node with
 			  * prev at the current level */
@@ -457,7 +457,7 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value,
 				 nexts[level], other);
 
 			// Find new_node's new preds and nexts. (retry the insertion)
-			find_preds(preds, nexts, new_node->height, sl, key, ASSIST_UNLINK);
+			find_preds(preds, nexts, new_node->height, sl, key, KCDS_ASSIST_UNLINK);
 
 			for (size_t i = level; i < new_node->height; ++i) {
 				old_next = new_node->next[i];
@@ -470,14 +470,14 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value,
 				pr_debug("Skiplist(insert): attempting to update "
 					 "the new node's link from %ld to %p\n",
 					 old_next, nexts[i]);
-				other = SYNC_LCAS(&new_node->next[i], old_next, nexts[i]);
-				BUG_ON(!(other == old_next || other == MARK_NODE(old_next)));
+				other = KCDS_SYNC_LCAS(&new_node->next[i], old_next, nexts[i]);
+				BUG_ON(!(other == old_next || other == KCDS_MARK_NODE(old_next)));
 
 				// If another thread is removing this node we
 				// can stop linking it into to skiplist
-				if (HAS_MARK(other)) {
+				if (KCDS_HAS_MARK(other)) {
 					find_preds(NULL, NULL, 0, sl, key,
-						   FORCE_UNLINK); // see comment below
+						   KCDS_FORCE_UNLINK); // see comment below
 					return 0;
 				}
 			}
@@ -489,27 +489,27 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value,
 	 * We might have lost a race and inserted the new node at some level after the other thread
 	 * thought it was fully removed.
 	 * That is a problem because once a thread thinks it completely unlinks a node it queues it to be freed */
-	if (HAS_MARK(new_node->next[new_node->height - 1])) {
-		find_preds(NULL, NULL, 0, sl, key, FORCE_UNLINK);
+	if (KCDS_HAS_MARK(new_node->next[new_node->height - 1])) {
+		find_preds(NULL, NULL, 0, sl, key, KCDS_FORCE_UNLINK);
 	}
 
 	return 0;
 
 mem_err:
 	pr_warn("Failed to allocate node, retrying\n");
-	return skiplist_insert(sl, key, value, node_cache, value_cache);
+	return kcds_skiplist_insert(sl, key, value, node_cache, value_cache);
 }
 
-void skiplist_remove(struct skiplist *sl, u64 key, struct kmem_cache *value_cache)
+void kcds_skiplist_remove(struct kcds_skiplist *sl, u64 key, struct kmem_cache *value_cache)
 {
-	struct skiplist_node *preds[MAX_LVL];
-	struct skiplist_node *node = NULL;
+	struct kcds_skiplist_node *preds[KCDS_SKIPLIST_MAX_LVL];
+	struct kcds_skiplist_node *node = NULL;
 	size_t old_next = 0;
 	void *val = 0;
 	ssize_t level = 0;
 	pr_debug("Skiplist(remove): removing node with key %lld from skiplist %p\n", key, sl);
 
-	node = find_preds(preds, NULL, ATOMIC_LREAD(&sl->max_lvl), sl, key, ASSIST_UNLINK);
+	node = find_preds(preds, NULL, KCDS_ATOMIC_LREAD(&sl->max_lvl), sl, key, KCDS_ASSIST_UNLINK);
 	if (node == NULL) {
 		pr_debug("Skiplist(remove: remove failed, an node with a matching key does not exist in the skiplist");
 		return;
@@ -526,9 +526,9 @@ void skiplist_remove(struct skiplist *sl, u64 key, struct kmem_cache *value_cach
 		do {
 			pr_debug("Skiplist(remove): marking node at level %ld (next %ld)\n", level, old_next);
 			next = old_next;
-			old_next = SYNC_LCAS(&node->next[level], next, MARK_NODE((struct skiplist_node *)next));
+			old_next = KCDS_SYNC_LCAS(&node->next[level], next, KCDS_MARK_NODE((struct kcds_skiplist_node *)next));
 
-			if (HAS_MARK(old_next)) {
+			if (KCDS_HAS_MARK(old_next)) {
 				pr_debug("Skiplist(remove): %p is already marked for removal by another thread (next %ld)\n", node,
 					 old_next);
 				if (level == 0)
@@ -541,24 +541,24 @@ void skiplist_remove(struct skiplist *sl, u64 key, struct kmem_cache *value_cach
 	/* Atomically swap out the node's value in case another thread is updating the node while we are removing it.
 	  * This establishes which operation occurs first logically, the update or the remove.
 	  */
-	val = SYNC_LSWAP(&node->value, 0);
+	val = KCDS_SYNC_LSWAP(&node->value, 0);
 	pr_debug("Skiplist(remove): replaced node %p's value with 0\n", node);
 
 	add_to_removed_stack(sl, node);
 	// unlink the node
-	find_preds(NULL, NULL, 0, sl, key, FORCE_UNLINK);
+	find_preds(NULL, NULL, 0, sl, key, KCDS_FORCE_UNLINK);
 	if (val)
 		kmem_cache_free(value_cache, val);
 
 	return;
 }
-struct skiplist_node *skiplist_prev(struct skiplist *sl, u64 key, u64 *prev_key)
+struct kcds_skiplist_node *kcds_skiplist_prev(struct kcds_skiplist *sl, u64 key, u64 *prev_key)
 {
-	struct skiplist_node *pred = sl->head;
-	struct skiplist_node *node = NULL;
+	struct kcds_skiplist_node *pred = sl->head;
+	struct kcds_skiplist_node *node = NULL;
 	size_t next;
 
-	for (ssize_t level = ATOMIC_LREAD(&sl->max_lvl) - 1; level >= 0; --level) {
+	for (ssize_t level = KCDS_ATOMIC_LREAD(&sl->max_lvl) - 1; level >= 0; --level) {
 		while (1) {
 			next = pred->next[level];
 			node = GET_NODE(next);

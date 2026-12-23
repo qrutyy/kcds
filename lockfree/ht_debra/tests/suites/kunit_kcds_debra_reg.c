@@ -45,7 +45,7 @@
 #define DEBRA_TEST_SHARED_LIMBO	false
 
 struct debra_test_cell {
-	struct kcds_lf_list_node node;
+	struct kcds_ht_cell node;
 	struct list_head qlink;
 	bool freed;
 };
@@ -94,12 +94,12 @@ struct debra_test_job {
 
 static struct debra_test_ctx *g_debra_test_ctx;
 
-static struct debra_test_cell *debra_test_cell_of(struct kcds_lf_list_node *node)
+static struct debra_test_cell *debra_test_cell_of(struct kcds_ht_cell *node)
 {
 	return container_of(node, struct debra_test_cell, node);
 }
 
-static struct kcds_lf_list_node *debra_test_node_alloc(u64 key, void *priv)
+static struct kcds_ht_cell *debra_test_node_alloc(u64 key, void *priv)
 {
 	struct debra_test_ctx *ctx = priv;
 	struct debra_test_cell *cell;
@@ -123,7 +123,7 @@ static struct kcds_lf_list_node *debra_test_node_alloc(u64 key, void *priv)
 	return &cell->node;
 }
 
-static void debra_test_node_dealloc(struct kcds_lf_list_node *node, void *priv)
+static void debra_test_node_dealloc(struct kcds_ht_cell *node, void *priv)
 {
 	struct debra_test_ctx *ctx = priv;
 	struct debra_test_cell *cell = debra_test_cell_of(node);
@@ -147,12 +147,12 @@ static void debra_test_node_dealloc(struct kcds_lf_list_node *node, void *priv)
 	atomic_inc(&ctx->nodes_freed);
 }
 
-static const struct kcds_lf_list_ops g_debra_test_ops = {
+static const struct kcds_ht_cell_ops g_debra_test_ops = {
 	.node_alloc = debra_test_node_alloc,
 	.node_dealloc = debra_test_node_dealloc,
 };
 
-static void debra_test_cell_check(struct kcds_lf_list_node *node)
+static void debra_test_cell_check(struct kcds_ht_cell *node)
 {
 	struct debra_test_ctx *ctx = READ_ONCE(g_debra_test_ctx);
 	struct debra_test_cell *cell = debra_test_cell_of(node);
@@ -382,9 +382,9 @@ static void KCDS_KTEST(debra_reclaim_alone)(struct kunit *test)
 
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), DEBRA_TEST_KEYS);
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), 0);
-	KUNIT_EXPECT_EQ(test, ht_debra_limbo_total(ctx->ht), 0);
+	KUNIT_EXPECT_EQ(test, kcds_ht_debra_limbo_total(ctx->ht), 0);
 	KUNIT_EXPECT_GE(test, kcds_ht_epoch(ctx->ht), epoch + 2);
-	KUNIT_EXPECT_FALSE(test, ht_debra_is_active(ctx->ht, tid));
+	KUNIT_EXPECT_FALSE(test, kcds_ht_debra_is_active(ctx->ht, tid));
 }
 
 /*
@@ -408,7 +408,7 @@ static void KCDS_KTEST(debra_stalled_reader)(struct kunit *test)
 	atomic_set(&ctx->park_armed, 1);
 	reader = debra_test_job_start(ctx, 0, debra_test_find_fn, park_key, 1);
 	debra_test_wait_for(ctx, &ctx->parked);
-	KUNIT_EXPECT_TRUE(test, ht_debra_is_active(ctx->ht, debra_test_tid(ctx, 0)));
+	KUNIT_EXPECT_TRUE(test, kcds_ht_debra_is_active(ctx->ht, debra_test_tid(ctx, 0)));
 	epoch = kcds_ht_epoch(ctx->ht);
 
 	/* the cell under the reader goes too */
@@ -451,7 +451,7 @@ static void KCDS_KTEST(debra_idle_participant_garbage)(struct kunit *test)
 
 	KUNIT_ASSERT_EQ(test, debra_test_run(ctx, 0, debra_test_insert_fn, 1, cnt), cnt);
 	KUNIT_ASSERT_EQ(test, debra_test_run(ctx, 0, debra_test_remove_fn, 1, cnt), cnt);
-	KUNIT_ASSERT_EQ(test, ht_debra_limbo_total(ctx->ht), cnt);
+	KUNIT_ASSERT_EQ(test, kcds_ht_debra_limbo_total(ctx->ht), cnt);
 	epoch = kcds_ht_epoch(ctx->ht);
 
 	debra_test_run(ctx, 1, debra_test_idle_fn, cnt + 1, 4 * DEBRA_TEST_ADVANCE_FREQ);
@@ -459,12 +459,12 @@ static void KCDS_KTEST(debra_idle_participant_garbage)(struct kunit *test)
 
 	if (DEBRA_TEST_SHARED_LIMBO) {
 		KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), cnt);
-		KUNIT_EXPECT_EQ(test, ht_debra_limbo_total(ctx->ht), 0);
+		KUNIT_EXPECT_EQ(test, kcds_ht_debra_limbo_total(ctx->ht), 0);
 	} else {
 		KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), 0);
-		KUNIT_EXPECT_EQ(test, ht_debra_limbo_total(ctx->ht), cnt);
+		KUNIT_EXPECT_EQ(test, kcds_ht_debra_limbo_total(ctx->ht), cnt);
 	}
-	KUNIT_EXPECT_FALSE(test, ht_kunit_reclaim_requests_pending(ctx->ht));
+	KUNIT_EXPECT_FALSE(test, kcds_ht_kunit_reclaim_requests_pending(ctx->ht));
 }
 
 /* Every worker at once on a few keys: no walk ever reaches a freed cell. */
@@ -543,7 +543,7 @@ static void debra_test_exit(struct kunit *test)
 
 	/* the table goes while the workers still run its reclaim requests */
 	deadline = jiffies + msecs_to_jiffies(DEBRA_TEST_WAIT_MS);
-	while (ctx->ht && ht_kunit_reclaim_requests_pending(ctx->ht) &&
+	while (ctx->ht && kcds_ht_kunit_reclaim_requests_pending(ctx->ht) &&
 	       time_before(jiffies, deadline))
 		usleep_range(1000, 2000);
 	kcds_ht_free(ctx->ht);

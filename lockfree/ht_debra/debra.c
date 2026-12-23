@@ -72,7 +72,7 @@ void kcds_debra_leave_qstate(struct kcds_debra_state *debra, int tid)
 		if (debra_can_scan_next_announcement(&debra->global[next_inc_worker], global_epoch)) {
 			worker_local_rec->next_to_check++;
 			if (debra_can_advance_global_epoch(worker_local_rec, debra->nr_threads))
-				ATOMIC_LCAS(&debra->epoch, global_epoch, global_epoch + 1);
+				KCDS_ATOMIC_LCAS(&debra->epoch, global_epoch, global_epoch + 1);
 		}
 	}
 
@@ -99,7 +99,7 @@ void kcds_debra_enter_qstate(struct kcds_debra_state *debra, int tid)
 }
 
 
-static void debra_retire(struct kcds_debra_state *debra, int tid, struct kcds_lf_list_node *node)
+static void debra_retire(struct kcds_debra_state *debra, int tid, struct kcds_ht_cell *node)
 {
 	struct kcds_debra_local_rec *loc = &debra->limbo_map->rec[tid];
 	struct kcds_debra_limbo *limbo = &loc->limbo[loc->cur_bag_nr];
@@ -111,9 +111,9 @@ static void debra_retire(struct kcds_debra_state *debra, int tid, struct kcds_lf
 }
 
 
-static void debra_free_limbo(struct kcds_debra_state *debra, struct kcds_lf_list_node *node)
+static void debra_free_limbo(struct kcds_debra_state *debra, struct kcds_ht_cell *node)
 {
-	struct kcds_lf_list_node *next;
+	struct kcds_ht_cell *next;
 	u32 freed = 0;
 
 	for (; node; node = next) {
@@ -142,10 +142,10 @@ static void debra_rotate_and_reclaim(struct kcds_debra_state *debra, struct kcds
 
 
 void kcds_debra_retire_range(struct kcds_debra_state *debra, int tid,
-		       struct kcds_lf_list_node *first, struct kcds_lf_list_node *last)
+		       struct kcds_ht_cell *first, struct kcds_ht_cell *last)
 {
-	struct kcds_lf_list_node *node;
-	struct kcds_lf_list_node *next;
+	struct kcds_ht_cell *node;
+	struct kcds_ht_cell *next;
 
 	for (node = kcds_ht_strip_mark(first); node != last; node = next) {
 		next = kcds_ht_strip_mark(READ_ONCE(node->next));
@@ -256,39 +256,39 @@ size_t kcds_debra_mem_usage(const struct kcds_debra_state *debra)
 }
 
 #if IS_ENABLED(CONFIG_KUNIT)
-void (*g_kcds_ht_kunit_cell_check)(struct kcds_lf_list_node *cell);
+void (*g_kcds_ht_kunit_cell_check)(struct kcds_ht_cell *cell);
 
-void ht_kunit_cell_reached(struct kcds_lf_list_node *cell)
+void kcds_ht_kunit_cell_reached(struct kcds_ht_cell *cell)
 {
-	void (*check)(struct kcds_lf_list_node *cell) = READ_ONCE(g_kcds_ht_kunit_cell_check);
+	void (*check)(struct kcds_ht_cell *cell) = READ_ONCE(g_kcds_ht_kunit_cell_check);
 
 	if (check)
 		check(cell);
-	KUNIT_STATIC_STUB_REDIRECT(ht_kunit_cell_reached, cell);
+	KUNIT_STATIC_STUB_REDIRECT(kcds_ht_kunit_cell_reached, cell);
 }
 
-bool ht_debra_is_active(const struct kcds_ht *ht, unsigned int tid)
+bool kcds_ht_debra_is_active(const struct kcds_ht *ht, unsigned int tid)
 {
 	return kcds_debra_state_active(READ_ONCE(ht->debra->global[tid].epoch));
 }
 
-u32 ht_debra_limbo_cnt(const struct kcds_ht *ht, unsigned int tid)
+u32 kcds_ht_debra_limbo_cnt(const struct kcds_ht *ht, unsigned int tid)
 {
 	return READ_ONCE(ht->debra->limbo_map->rec[tid].cells_retired);
 }
 
-u32 ht_debra_limbo_total(const struct kcds_ht *ht)
+u32 kcds_ht_debra_limbo_total(const struct kcds_ht *ht)
 {
 	u32 total = 0;
 	unsigned int i;
 
 	for (i = 0; i < ht->debra->nr_threads; i++)
-		total += ht_debra_limbo_cnt(ht, i);
+		total += kcds_ht_debra_limbo_cnt(ht, i);
 
 	return total;
 }
 
-bool ht_kunit_reclaim_requests_pending(const struct kcds_ht *ht)
+bool kcds_ht_kunit_reclaim_requests_pending(const struct kcds_ht *ht)
 {
 	return false;
 }

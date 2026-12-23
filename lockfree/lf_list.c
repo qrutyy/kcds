@@ -6,14 +6,14 @@
 #include "atomic_ops.h"
 #include <linux/slab.h>
 
-#define GET_NODE(x) ((struct lf_list_node *)(x))
+#define GET_NODE(x) ((struct kcds_lf_list_node *)(x))
 // cleans the pointer from the mark
-#define STRIP_MARK(x) ((struct lf_list_node *)STRIP_TAG((x), 0x1))
+#define STRIP_MARK(x) ((struct kcds_lf_list_node *)KCDS_STRIP_TAG((x), 0x1))
 #define MAX_LOOKUP_RETRIES 10000
 
 /**
  * Adds the node to removed stack by replacing the head with the node.
- * It is used only inside the lf_list_remove function to decrease possible corruption cases.
+ * It is used only inside the kcds_lf_list_remove function to decrease possible corruption cases.
  * Theorethically - it can be used in lookup, when the physical help/unlink happens, but thats a Jimmy Neutron's task.
  *
  * !Note: uses s64, bc of the atomic64_t removed_stack_head. We provide atomic head update.
@@ -24,7 +24,7 @@
  *
  * @return void
  */
-static void add_to_removed_stack(struct lf_list *list, struct lf_list_node *node_to_add)
+static void add_to_removed_stack(struct kcds_lf_list *list, struct kcds_lf_list_node *node_to_add)
 {
 	BUG_ON(!node_to_add || !list);
 
@@ -34,15 +34,15 @@ static void add_to_removed_stack(struct lf_list *list, struct lf_list_node *node
 	pr_debug("%s: Attempting to add node %p (key %llu)\n", __func__, node_to_add, node_to_add->key);
 
 	do {
-		old_head_val = ATOMIC_LREAD(&list->removed_stack_head);
+		old_head_val = KCDS_ATOMIC_LREAD(&list->removed_stack_head);
 		pr_debug("%s: Current removed_head is %p\n", __func__, (void *)old_head_val);
 
-		if ((struct lf_list_node *)old_head_val == node_to_add) {
+		if ((struct kcds_lf_list_node *)old_head_val == node_to_add) {
 			pr_warn("%s: node %p is already head of removed_stack. Cycle prevented. NOT ADDING.\n", __func__, node_to_add);
 			return;
 		}
-		node_to_add->removed_link = (struct lf_list_node *)old_head_val;
-	} while (ATOMIC_LCAS(&list->removed_stack_head, old_head_val, new_head_ptr_val) != old_head_val);
+		node_to_add->removed_link = (struct kcds_lf_list_node *)old_head_val;
+	} while (KCDS_ATOMIC_LCAS(&list->removed_stack_head, old_head_val, new_head_ptr_val) != old_head_val);
 
 	pr_debug("%s: Successfully added node %p. New head %p, its next %p\n", __func__, node_to_add, (void *)new_head_ptr_val,
 		 node_to_add->removed_link);
@@ -55,11 +55,11 @@ static void add_to_removed_stack(struct lf_list *list, struct lf_list_node *node
  * @param key - key
  * @param value - pointer to struct (value) stored under the key
  *
- * @return lf_list_node pointer on success, NULL on error
+ * @return kcds_lf_list_node pointer on success, NULL on error
  */
-static struct lf_list_node *node_alloc(u64 key, void *value, struct lf_list_node *next, struct kmem_cache *node_cache)
+static struct kcds_lf_list_node *node_alloc(u64 key, void *value, struct kcds_lf_list_node *next, struct kmem_cache *node_cache)
 {
-	struct lf_list_node *node = kmem_cache_zalloc(node_cache, GFP_KERNEL);
+	struct kcds_lf_list_node *node = kmem_cache_zalloc(node_cache, GFP_KERNEL);
 
 	if (!node)
 		return NULL;
@@ -72,9 +72,9 @@ static struct lf_list_node *node_alloc(u64 key, void *value, struct lf_list_node
 	return node;
 }
 
-struct lf_list *lf_list_init(struct kmem_cache *list_node_cache)
+struct kcds_lf_list *kcds_lf_list_init(struct kmem_cache *list_node_cache)
 {
-	struct lf_list *list = kzalloc(sizeof(struct lf_list), GFP_KERNEL);
+	struct kcds_lf_list *list = kzalloc(sizeof(struct kcds_lf_list), GFP_KERNEL);
 
 	list->head = node_alloc(U32_MIN, NULL, NULL, list_node_cache);
 	list->tail = node_alloc(U32_MAX, NULL, NULL, list_node_cache);
@@ -90,13 +90,13 @@ struct lf_list *lf_list_init(struct kmem_cache *list_node_cache)
 	return list;
 }
 
-void lf_list_free(struct lf_list *list, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
+void kcds_lf_list_free(struct kcds_lf_list *list, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
 {
 	BUG_ON(!list || !node_cache || !value_cache);
 
-	struct lf_list_node *node = NULL;
-	struct lf_list_node *next = NULL;
-	struct lf_list_node *removed_node_head = NULL;
+	struct kcds_lf_list_node *node = NULL;
+	struct kcds_lf_list_node *next = NULL;
+	struct kcds_lf_list_node *removed_node_head = NULL;
 	void *last_freed_node_addr = NULL;
 
 	node = STRIP_MARK(list->head->next);
@@ -120,7 +120,7 @@ void lf_list_free(struct lf_list *list, struct kmem_cache *node_cache, struct km
 	}
 	pr_debug("%s: Finished main list traversal.\n", __func__);
 
-	removed_node_head = (struct lf_list_node *)ATOMIC_LSWAP(&list->removed_stack_head, 0); // null to list->removed_node_head
+	removed_node_head = (struct kcds_lf_list_node *)KCDS_ATOMIC_LSWAP(&list->removed_stack_head, 0); // null to list->removed_node_head
 	node = removed_node_head;
 	last_freed_node_addr = NULL;
 	pr_debug("%s: Starting removed_stack traversal from node %p\n", __func__, node);
@@ -172,11 +172,11 @@ void lf_list_free(struct lf_list *list, struct kmem_cache *node_cache, struct km
 	//pr_info("Linked list cleanup finished.\n");
 }
 
-struct lf_list_node *lf_list_lookup(struct lf_list *list, u64 key, struct lf_list_node **left_node_out)
+struct kcds_lf_list_node *kcds_lf_list_lookup(struct kcds_lf_list *list, u64 key, struct kcds_lf_list_node **left_node_out)
 {
-	struct lf_list_node *left_node_next_snap = NULL; // Used for detecting the concurrent modifications of the "window"
-	struct lf_list_node *right_node = NULL;
-	struct lf_list_node *t = NULL, *t_next = NULL;
+	struct kcds_lf_list_node *left_node_next_snap = NULL; // Used for detecting the concurrent modifications of the "window"
+	struct kcds_lf_list_node *right_node = NULL;
+	struct kcds_lf_list_node *t = NULL, *t_next = NULL;
 	u32 retry_count = 0;
 
 	pr_debug("%s: Searching for key %llu in list %p\n", __func__, key, list);
@@ -200,14 +200,14 @@ retry_search_outer:
 	pr_debug("%s: Outer retry %d: t=%p (key %llu), t_next=%p\n", __func__, retry_count, t, t->key, t_next);
 
 	// Find the window (left_node, right_node) where left_node->key < key <= right_node->key
-	while (HAS_MARK(t_next) || (t != list->tail && t->key < key)) {
+	while (KCDS_HAS_MARK(t_next) || (t != list->tail && t->key < key)) {
 		if (t == STRIP_MARK(t_next)) { // Cause of infinite loops (linked list structure corruption)
 			pr_err("%s: Inner loop stalled! t=%p points to itself? t_next=%p. Aborting.\n", __func__, t, t_next);
 			return NULL;
 		}
 
 		// If t_next is not marked, it's a potential candidate for left_node_next_snap
-		if (!HAS_MARK(t_next)) {
+		if (!KCDS_HAS_MARK(t_next)) {
 			(*left_node_out) = t;
 			left_node_next_snap = t_next;
 			pr_debug("%s: Inner loop: Updated left_node=%p (key %llu), left_next_snap=%p\n", __func__, *left_node_out,
@@ -237,7 +237,7 @@ retry_search_outer:
 	if (left_node_next_snap == right_node) {
 		pr_debug("%s: Window appears clean (left_next_snap == right_node).\n", __func__);
 		// Check if the right_node itself is marked for deletion
-		if (right_node != list->tail && HAS_MARK(right_node->next)) {
+		if (right_node != list->tail && KCDS_HAS_MARK(right_node->next)) {
 			pr_debug("%s: right_node %p (key %llu) is marked for deletion. Retrying outer search.\n", __func__, right_node,
 				 right_node->key);
 			// According to reference logic, we should retry the search if the target is marked.
@@ -264,7 +264,7 @@ retry_search_outer:
 			__func__, left_node_next_snap, right_node);
 
 		// CAS to physically remove intermediate marked nodes.
-		if (SYNC_LCAS(&((*left_node_out)->next), left_node_next_snap, right_node) == left_node_next_snap) {
+		if (KCDS_SYNC_LCAS(&((*left_node_out)->next), left_node_next_snap, right_node) == left_node_next_snap) {
 			pr_debug("%s: Cleanup CAS success! List modified. Retrying outer search.\n", __func__);
 			goto retry_search_outer;
 		} else {
@@ -279,29 +279,29 @@ retry_search_outer:
 	return NULL;
 }
 
-struct lf_list_node *lf_list_add(struct lf_list *list, u64 key, void *val, struct kmem_cache *list_node_cache)
+struct kcds_lf_list_node *kcds_lf_list_add(struct kcds_lf_list *list, u64 key, void *val, struct kmem_cache *list_node_cache)
 {
-	struct lf_list_node *left = NULL, *right = NULL;
-	struct lf_list_node *new_node = NULL;
+	struct kcds_lf_list_node *left = NULL, *right = NULL;
+	struct kcds_lf_list_node *new_node = NULL;
 
 	new_node = node_alloc(key, val, NULL, list_node_cache);
 
 	while (1) {
-		right = lf_list_lookup(list, key, &left);
+		right = kcds_lf_list_lookup(list, key, &left);
 		if (right == NULL) {
-			pr_warn("lf_list_add: lf_list_lookup returned NULL for key %llu. Aborting add.\n", key);
+			pr_warn("kcds_lf_list_add: kcds_lf_list_lookup returned NULL for key %llu. Aborting add.\n", key);
 			// Free the pre-allocated new_node as it won't be inserted
 			kmem_cache_free(list_node_cache, new_node);
 			return NULL; // Indicate failure
 		}
 		if (right != list->tail && right->key == key) {
-			pr_debug("lf_list_add: Duplicate key %llu found. Freeing new_node %p.\n", key, new_node);
+			pr_debug("kcds_lf_list_add: Duplicate key %llu found. Freeing new_node %p.\n", key, new_node);
 			kmem_cache_free(list_node_cache, new_node); // Free the unused node
 			return NULL;
 		}
 		new_node->next = right;
-		if (SYNC_LCAS(&(left->next), right, new_node) == right) {
-			ATOMIC_FAI(&list->size);
+		if (KCDS_SYNC_LCAS(&(left->next), right, new_node) == right) {
+			KCDS_ATOMIC_FAI(&list->size);
 			return new_node;
 		}
 	}
@@ -309,13 +309,13 @@ struct lf_list_node *lf_list_add(struct lf_list *list, u64 key, void *val, struc
 	return new_node;
 }
 
-bool lf_list_remove(struct lf_list *list, u64 key)
+bool kcds_lf_list_remove(struct kcds_lf_list *list, u64 key)
 {
-	struct lf_list_node *left = NULL;
+	struct kcds_lf_list_node *left = NULL;
 	while (1) {
-		struct lf_list_node *right = lf_list_lookup(list, key, &left);
+		struct kcds_lf_list_node *right = kcds_lf_list_lookup(list, key, &left);
 		if (!right) {
-			pr_warn("lf_list_remove: lookup failed for key %llu (returned NULL). Cannot remove.\n", key);
+			pr_warn("kcds_lf_list_remove: lookup failed for key %llu (returned NULL). Cannot remove.\n", key);
 			return false;
 		}
 
@@ -325,16 +325,16 @@ bool lf_list_remove(struct lf_list *list, u64 key)
 			return false;
 		}
 
-		struct lf_list_node *right_succ = right->next;
+		struct kcds_lf_list_node *right_succ = right->next;
 
-		if (HAS_MARK(right_succ)) {
+		if (KCDS_HAS_MARK(right_succ)) {
 			// Node 'right' is already logically deleted or deletion is in progress.
-			pr_debug("lf_list_remove: Node %p (key %llu) already marked. Consider removed.\n", right, right->key);
+			pr_debug("kcds_lf_list_remove: Node %p (key %llu) already marked. Consider removed.\n", right, right->key);
 			return true;
 		}
 
 		// Try to mark 'right->next' to logically delete 'right'
-		if (SYNC_LCAS(&(right->next), right_succ, MARK_NODE(right_succ)) == right_succ) {
+		if (KCDS_SYNC_LCAS(&(right->next), right_succ, KCDS_MARK_NODE(right_succ)) == right_succ) {
 			atomic64_dec(&list->size);
 			add_to_removed_stack(list, right); // Add to stack *only on successful first marking*
 			return true;

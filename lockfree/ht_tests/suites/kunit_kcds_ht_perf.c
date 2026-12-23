@@ -53,7 +53,7 @@ struct kcds_htb_value {
 };
 
 struct kcds_htb_cell {
-	struct kcds_lf_list_node node;
+	struct kcds_ht_cell node;
 };
 
 struct kcds_htb_ctx;
@@ -107,7 +107,7 @@ struct kcds_htb_ctx {
 	atomic_t stall_armed;
 };
 
-static struct kcds_lf_list_node *htb_cell_new(struct kcds_htb_ctx *ctx, bool for_copy)
+static struct kcds_ht_cell *htb_cell_new(struct kcds_htb_ctx *ctx, bool for_copy)
 {
 	struct kcds_htb_cell *cell;
 
@@ -130,10 +130,10 @@ static struct kcds_lf_list_node *htb_cell_new(struct kcds_htb_ctx *ctx, bool for
 	return &cell->node;
 }
 
-static struct kcds_lf_list_node *htb_node_alloc(u64 key, void *priv)
+static struct kcds_ht_cell *htb_node_alloc(u64 key, void *priv)
 {
 	struct kcds_htb_ctx *ctx = priv;
-	struct kcds_lf_list_node *node;
+	struct kcds_ht_cell *node;
 	struct kcds_htb_value *value;
 
 	node = htb_cell_new(ctx, false);
@@ -155,10 +155,10 @@ static struct kcds_lf_list_node *htb_node_alloc(u64 key, void *priv)
 }
 
 #if KCDS_HT_HAS_RECOVERY
-static struct kcds_lf_list_node *htb_node_copy(struct kcds_lf_list_node *src, void *priv)
+static struct kcds_ht_cell *htb_node_copy(struct kcds_ht_cell *src, void *priv)
 {
 	struct kcds_htb_ctx *ctx = priv;
-	struct kcds_lf_list_node *node;
+	struct kcds_ht_cell *node;
 
 	node = htb_cell_new(ctx, true);
 	if (!node)
@@ -171,7 +171,7 @@ static struct kcds_lf_list_node *htb_node_copy(struct kcds_lf_list_node *src, vo
 }
 #endif
 
-static void htb_node_dealloc(struct kcds_lf_list_node *node, void *priv)
+static void htb_node_dealloc(struct kcds_ht_cell *node, void *priv)
 {
 	struct kcds_htb_value *value = node->value;
 	struct kcds_htb_ctx *ctx = priv;
@@ -183,22 +183,22 @@ static void htb_node_dealloc(struct kcds_lf_list_node *node, void *priv)
 	atomic_long_dec(&ctx->cells_live);
 }
 
-static bool htb_value_get(struct kcds_lf_list_node *node, void *priv)
+static bool htb_value_get(struct kcds_ht_cell *node, void *priv)
 {
 	return refcount_inc_not_zero(&((struct kcds_htb_value *)node->value)->ref);
 }
 
-static bool htb_value_is_dead(struct kcds_lf_list_node *node, void *priv)
+static bool htb_value_is_dead(struct kcds_ht_cell *node, void *priv)
 {
 	return !refcount_read(&((struct kcds_htb_value *)node->value)->ref);
 }
 
-static void htb_value_put_new(struct kcds_lf_list_node *node, void *priv)
+static void htb_value_put_new(struct kcds_ht_cell *node, void *priv)
 {
 	WARN_ON(!refcount_dec_and_test(&((struct kcds_htb_value *)node->value)->ref));
 }
 
-static const struct kcds_lf_list_ops g_kcds_htb_ops = {
+static const struct kcds_ht_cell_ops g_kcds_htb_ops = {
 	.node_alloc	= htb_node_alloc,
 #if KCDS_HT_HAS_RECOVERY
 	.node_copy	= htb_node_copy,
@@ -299,7 +299,7 @@ static bool htb_op_run(struct kcds_htb_job *job, u64 n)
  * The stalled participant: one lookup in the hot bucket, stalled where
  * kcds_ht_test_stall_hook is called -- on an anchor, or on its first cell.
  */
-static void htb_stall_stub(struct kcds_lf_list_node *cell)
+static void htb_stall_stub(struct kcds_ht_cell *cell)
 {
 	struct kunit *test = kunit_get_current_test();
 	struct kcds_htb_ctx *ctx;

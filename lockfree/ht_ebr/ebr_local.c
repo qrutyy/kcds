@@ -16,7 +16,7 @@
  * What a participant cannot do here is free the garbage of another one, so a
  * participant that no longer operates on the table would keep its cells for
  * as long as the table lives. One that runs out of cells therefore asks the
- * others to reclaim, on their own workers: ebr_request_reclaim().
+ * others to reclaim, on their own workers: kcds_ebr_request_reclaim().
  */
 
 #include <linux/minmax.h>
@@ -30,10 +30,10 @@
 
 /*
  * A limbo list: the cells a participant retired while it observed |epoch|,
- * linked through kcds_lf_list_node::removed_link.
+ * linked through kcds_ht_cell::removed_link.
  */
 struct kcds_ebr_limbo {
-	struct kcds_lf_list_node *head;
+	struct kcds_ht_cell *head;
 	u64 epoch;
 	u32 cnt;
 };
@@ -58,11 +58,11 @@ struct kcds_ebr_local_rec {
 
 /*
  * The back-end state. A reclaim request finds it from its local record, and
- * may outlive the rest of the table: see ebr_limbo_destroy().
+ * may outlive the rest of the table: see kcds_ebr_limbo_destroy().
  */
 struct kcds_ebr_limbo_state {
 	struct kcds_ebr_state *ebr;
-	/* reclaim requests queued and not run yet; ebr_limbo_destroy() waits for them */
+	/* reclaim requests queued and not run yet; kcds_ebr_limbo_destroy() waits for them */
 	atomic_t reclaim_pending;
 	struct kcds_ebr_local_rec rec[];
 };
@@ -80,7 +80,7 @@ static u64 ebr_try_advance(struct kcds_ebr_state *ebr)
 {
 	u64 e = atomic64_read(&ebr->epoch);
 
-	if (!ebr_all_observed(ebr, e))
+	if (!kcds_ebr_all_observed(ebr, e))
 		return e;
 
 	/* a lost race means somebody else moved it: just as good */
@@ -92,14 +92,14 @@ static u64 ebr_try_advance(struct kcds_ebr_state *ebr)
 static u32 ebr_limbo_free(struct kcds_ebr_state *ebr, struct kcds_ebr_local_rec *loc,
 			  struct kcds_ebr_limbo *limbo)
 {
-	struct kcds_lf_list_node *head = limbo->head;
+	struct kcds_ht_cell *head = limbo->head;
 	u32 freed = limbo->cnt;
 
 	limbo->head = NULL;
 	limbo->cnt = 0;
 	loc->retire_cnt -= freed;
 
-	ebr_chain_free(ebr, head);
+	kcds_ebr_chain_free(ebr, head);
 
 	return freed;
 }
@@ -119,7 +119,7 @@ static u32 ebr_reclaim(struct kcds_ebr_state *ebr, int tid, u64 e)
 	if (!loc->retire_cnt)
 		return 0;
 
-	/* pairs with ebr_exit() via the epoch: last loads of a cell come before its free */
+	/* pairs with kcds_ebr_exit() via the epoch: last loads of a cell come before its free */
 	smp_mb();
 
 	for (i = 0; i < KCDS_EBR_NR_EPOCHS; i++) {
@@ -140,14 +140,14 @@ static u32 ebr_reclaim(struct kcds_ebr_state *ebr, int tid, u64 e)
  * before: limbo epochs only grow, so a list tagged with another epoch of the
  * same residue is at least three behind, and free to go right away.
  */
-static void ebr_retire(struct kcds_ebr_state *ebr, int tid, struct kcds_lf_list_node *node)
+static void ebr_retire(struct kcds_ebr_state *ebr, int tid, struct kcds_ht_cell *node)
 {
 	struct kcds_ebr_local_rec *loc = ebr_local(ebr, tid);
 	u64 e = atomic64_read(&ebr->epoch);
 	struct kcds_ebr_limbo *limbo = &loc->limbo[e % KCDS_EBR_NR_EPOCHS];
 
 	if (limbo->cnt && limbo->epoch != e) {
-		/* pairs with ebr_exit(), as in ebr_reclaim() */
+		/* pairs with kcds_ebr_exit(), as in ebr_reclaim() */
 		smp_mb();
 		ebr_limbo_free(ebr, loc, limbo);
 	}
@@ -159,11 +159,11 @@ static void ebr_retire(struct kcds_ebr_state *ebr, int tid, struct kcds_lf_list_
 	loc->retire_cnt++;
 }
 
-void ebr_retire_span(struct kcds_ebr_state *ebr, int tid,
-		     struct kcds_lf_list_node *first, struct kcds_lf_list_node *last)
+void kcds_ebr_retire_span(struct kcds_ebr_state *ebr, int tid,
+		     struct kcds_ht_cell *first, struct kcds_ht_cell *last)
 {
-	struct kcds_lf_list_node *node;
-	struct kcds_lf_list_node *next;
+	struct kcds_ht_cell *node;
+	struct kcds_ht_cell *next;
 
 	for (node = kcds_ht_strip_mark(first); node != last; node = next) {
 		next = kcds_ht_strip_mark(READ_ONCE(node->next));
@@ -192,13 +192,13 @@ static u32 ebr_reclaim_quiescent(struct kcds_ebr_state *ebr, int tid)
 	return freed;
 }
 
-u32 ebr_op_end(struct kcds_ht *ht, int tid, bool no_cell)
+u32 kcds_ebr_op_end(struct kcds_ht *ht, int tid, bool no_cell)
 {
 	struct kcds_ebr_state *ebr = ht->ebr;
 	struct kcds_ebr_local_rec *loc = ebr_local(ebr, tid);
 	bool paced;
 
-	ebr_exit(ebr, tid);
+	kcds_ebr_exit(ebr, tid);
 	paced = ++loc->op_cnt % KCDS_EBR_ADVANCE_FREQ == 0;
 
 	/*
@@ -239,7 +239,7 @@ static void ebr_reclaim_request_run(struct kcds_shard_wq_work *ctx)
 
 	ebr_reclaim_quiescent(ebr, tid);
 
-	/* the last touch of the table: ebr_limbo_destroy() may go on after it */
+	/* the last touch of the table: kcds_ebr_limbo_destroy() may go on after it */
 	atomic_dec(&limbo->reclaim_pending);
 }
 
@@ -248,7 +248,7 @@ static void ebr_reclaim_request_run(struct kcds_shard_wq_work *ctx)
  * are their owner's alone, and an owner that no longer operates on the table
  * would keep them for as long as the table lives.
  */
-void ebr_request_reclaim(struct kcds_ebr_state *ebr, int my_tid)
+void kcds_ebr_request_reclaim(struct kcds_ebr_state *ebr, int my_tid)
 {
 	struct kcds_ebr_local_rec *loc;
 	unsigned int i;
@@ -272,7 +272,7 @@ void ebr_request_reclaim(struct kcds_ebr_state *ebr, int my_tid)
 	}
 }
 
-int ebr_limbo_alloc(struct kcds_ebr_state *ebr)
+int kcds_ebr_limbo_alloc(struct kcds_ebr_state *ebr)
 {
 	struct kcds_ebr_limbo_state *limbo;
 	unsigned int i;
@@ -311,7 +311,7 @@ static bool ebr_own_request_queued(struct kcds_ebr_state *ebr)
  * queued behind this very call would never come, so it is left the memory it
  * touches, and frees it once it runs.
  */
-void ebr_limbo_destroy(struct kcds_ebr_state *ebr)
+void kcds_ebr_limbo_destroy(struct kcds_ebr_state *ebr)
 {
 	struct kcds_ebr_limbo_state *limbo = ebr->limbo;
 	bool own_request = ebr_own_request_queued(ebr);
@@ -334,32 +334,32 @@ void ebr_limbo_destroy(struct kcds_ebr_state *ebr)
 	ebr->limbo = NULL;
 }
 
-size_t ebr_limbo_mem_usage(const struct kcds_ebr_state *ebr)
+size_t kcds_ebr_limbo_mem_usage(const struct kcds_ebr_state *ebr)
 {
 	return struct_size(ebr->limbo, rec, ebr->nr_threads);
 }
 
 #if IS_ENABLED(CONFIG_KUNIT)
 /* Cells waiting in the limbo lists of |tid|. */
-u32 ht_ebr_limbo_cnt(const struct kcds_ht *ht, unsigned int tid)
+u32 kcds_ht_ebr_limbo_cnt(const struct kcds_ht *ht, unsigned int tid)
 {
 	return READ_ONCE(ht->ebr->limbo->rec[tid].retire_cnt);
 }
 
 /* Cells waiting in limbo, all participants together. */
-u32 ht_ebr_limbo_total(const struct kcds_ht *ht)
+u32 kcds_ht_ebr_limbo_total(const struct kcds_ht *ht)
 {
 	u32 total = 0;
 	unsigned int i;
 
 	for (i = 0; i < ht->ebr->nr_threads; i++)
-		total += ht_ebr_limbo_cnt(ht, i);
+		total += kcds_ht_ebr_limbo_cnt(ht, i);
 
 	return total;
 }
 
 /* Reclaim requests queued on the workers of participants and not run yet. */
-bool ht_kunit_reclaim_requests_pending(const struct kcds_ht *ht)
+bool kcds_ht_kunit_reclaim_requests_pending(const struct kcds_ht *ht)
 {
 	return atomic_read(&ht->ebr->limbo->reclaim_pending);
 }

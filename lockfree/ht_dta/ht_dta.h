@@ -18,7 +18,7 @@
  * Participants are kcds_shard_wq workers: [DtA] assumes a fixed set of threads with
  * ids 0..n-1, and the worker id plays that role (kcds_shard_wq_worker_id()). Every
  * kcds_ht_* operation must run on a worker created before the table; any other
- * caller fails the operation. Callbacks in kcds_lf_list_ops must not call back
+ * caller fails the operation. Callbacks in kcds_ht_cell_ops must not call back
  * into the same table.
  *
  * Lifetimes: a cell is a pure list element that owns neither its key nor its
@@ -38,11 +38,11 @@
  */
 
 struct kcds_ht;
-struct kcds_lf_list;
+struct kcds_ht_bucket;
 
-struct kcds_lf_list_node {
+struct kcds_ht_cell {
 	/* two low bits: 0x1 deleted, 0x2 frozen */
-	struct kcds_lf_list_node *next;
+	struct kcds_ht_cell *next;
 	/*
 	 * A cell is first an unpublished recovery copy, if it is one at all, and
 	 * is queued for reclamation only after it has been published and then
@@ -50,9 +50,9 @@ struct kcds_lf_list_node {
 	 */
 	union {
 		/* reclamation buffer link, owned by the retiring participant */
-		struct kcds_lf_list_node *removed_link;
+		struct kcds_ht_cell *removed_link;
 		/* recovery copies until published: the frozen original replaced */
-		struct kcds_lf_list_node *copy_src;
+		struct kcds_ht_cell *copy_src;
 	};
 	u64 insert_ts;
 	/*
@@ -73,15 +73,15 @@ struct kcds_lf_list_node {
 	void *value;
 };
 
-typedef struct kcds_lf_list_node *(*kcds_lf_list_node_alloc_op_t)(u64 key, void *ctx);
-typedef struct kcds_lf_list_node *(*kcds_lf_list_node_copy_op_t)(struct kcds_lf_list_node *src,
+typedef struct kcds_ht_cell *(*kcds_lf_list_node_alloc_op_t)(u64 key, void *ctx);
+typedef struct kcds_ht_cell *(*kcds_lf_list_node_copy_op_t)(struct kcds_ht_cell *src,
 							       void *ctx);
-typedef void (*kcds_lf_list_node_dealloc_op_t)(struct kcds_lf_list_node *node, void *ctx);
-typedef bool (*kcds_lf_list_value_get_op_t)(struct kcds_lf_list_node *node, void *ctx);
-typedef bool (*kcds_lf_list_value_is_dead_op_t)(struct kcds_lf_list_node *node, void *ctx);
-typedef void (*kcds_lf_list_value_put_new_op_t)(struct kcds_lf_list_node *node, void *ctx);
+typedef void (*kcds_lf_list_node_dealloc_op_t)(struct kcds_ht_cell *node, void *ctx);
+typedef bool (*kcds_lf_list_value_get_op_t)(struct kcds_ht_cell *node, void *ctx);
+typedef bool (*kcds_lf_list_value_is_dead_op_t)(struct kcds_ht_cell *node, void *ctx);
+typedef void (*kcds_lf_list_value_put_new_op_t)(struct kcds_ht_cell *node, void *ctx);
 
-struct kcds_lf_list_ops {
+struct kcds_ht_cell_ops {
 	/*
 	 * A cell for a new value. Never called with a reserved key: the
 	 * sentinels are part of the table and never come from here.
@@ -128,19 +128,19 @@ struct kcds_lf_list_ops {
  * the buckets have in common, the tail sentinel included, so that the first
  * cell of a bucket is a single load away from the bucket array.
  */
-struct kcds_lf_list {
-	struct kcds_lf_list_node head;
+struct kcds_ht_bucket {
+	struct kcds_ht_cell head;
 };
 
 struct kcds_dta_state;
 
 struct kcds_ht {
 	/* |bucket_cnt| buckets */
-	struct kcds_lf_list *buckets;
+	struct kcds_ht_bucket *buckets;
 	/* where every bucket ends; never linked behind, marked or frozen */
-	struct kcds_lf_list_node tail;
+	struct kcds_ht_cell tail;
 
-	const struct kcds_lf_list_ops *ops;
+	const struct kcds_ht_cell_ops *ops;
 	void *ctx;
 
 	struct kcds_dta_state *dta;
@@ -156,9 +156,9 @@ struct kcds_ht {
  * The cell linked after |cell|, deleted and frozen tags stripped. For walking a
  * table no operation runs on any more, such as right before kcds_ht_free().
  */
-static inline struct kcds_lf_list_node *kcds_ht_cell_next(const struct kcds_lf_list_node *cell)
+static inline struct kcds_ht_cell *kcds_ht_cell_next(const struct kcds_ht_cell *cell)
 {
-	return (struct kcds_lf_list_node *)((uintptr_t)READ_ONCE(cell->next) & ~0x3UL);
+	return (struct kcds_ht_cell *)((uintptr_t)READ_ONCE(cell->next) & ~0x3UL);
 }
 
 static inline u64 kcds_ht_entry_cnt(const struct kcds_ht *ht)

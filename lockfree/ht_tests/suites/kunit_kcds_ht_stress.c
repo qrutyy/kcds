@@ -30,7 +30,7 @@
  * range frozen for another. Between the groups everyone works and reclamation
  * gets its turn.
  */
-static void ht_test_stall_stub(struct kcds_lf_list_node *cell)
+static void ht_test_stall_stub(struct kcds_ht_cell *cell)
 {
 	struct kunit *test = kunit_get_current_test();
 	unsigned long now = jiffies;

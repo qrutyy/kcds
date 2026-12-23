@@ -28,7 +28,7 @@
  * epoch moves only when every active participant has observed it, so this
  * one, once announced, lets it move at most once more: two rounds at most.
  */
-void ebr_enter(struct kcds_ebr_state *ebr, int tid)
+void kcds_ebr_enter(struct kcds_ebr_state *ebr, int tid)
 {
 	struct kcds_ebr_global_rec *rec = &ebr->global[tid];
 	u64 seen;
@@ -37,7 +37,7 @@ void ebr_enter(struct kcds_ebr_state *ebr, int tid)
 	e = atomic64_read(&ebr->epoch);
 	for (;;) {
 		WRITE_ONCE(rec->state, kcds_ebr_state_make(e));
-		/* pairs with ebr_all_observed(): announce before loading the table */
+		/* pairs with kcds_ebr_all_observed(): announce before loading the table */
 		smp_mb();
 
 		seen = atomic64_read(&ebr->epoch);
@@ -52,7 +52,7 @@ void ebr_enter(struct kcds_ebr_state *ebr, int tid)
  * ordered before the record goes quiescent, so that nothing it read can be
  * freed under it.
  */
-void ebr_exit(struct kcds_ebr_state *ebr, int tid)
+void kcds_ebr_exit(struct kcds_ebr_state *ebr, int tid)
 {
 	/* pairs with the barrier before a free: the region's loads come first */
 	smp_store_release(&ebr->global[tid].state, 0);
@@ -64,15 +64,15 @@ void ebr_exit(struct kcds_ebr_state *ebr, int tid)
  * do not count (footnote 1 of 5.2.3).
  *
  * The full barrier between reading the epoch and reading the records pairs
- * with the one in ebr_enter(): a participant that announced itself before a
+ * with the one in kcds_ebr_enter(): a participant that announced itself before a
  * cell was retired in e is seen here, still active in e or before.
  */
-bool ebr_all_observed(struct kcds_ebr_state *ebr, u64 e)
+bool kcds_ebr_all_observed(struct kcds_ebr_state *ebr, u64 e)
 {
 	unsigned int i;
 	u64 state;
 
-	/* pairs with ebr_enter(): read the epoch before the records */
+	/* pairs with kcds_ebr_enter(): read the epoch before the records */
 	smp_mb();
 
 	for (i = 0; i < ebr->nr_threads; i++) {
@@ -81,7 +81,7 @@ bool ebr_all_observed(struct kcds_ebr_state *ebr, u64 e)
 			return false;
 	}
 
-	ht_ebr_scanned(ebr, e);
+	kcds_ht_ebr_scanned(ebr, e);
 	return true;
 }
 
@@ -89,9 +89,9 @@ bool ebr_all_observed(struct kcds_ebr_state *ebr, u64 e)
  * Cells go back to the ops that made them, once each: an implementation that
  * counts the cells pointing at a value is told about every one of them.
  */
-u32 ebr_chain_free(struct kcds_ebr_state *ebr, struct kcds_lf_list_node *node)
+u32 kcds_ebr_chain_free(struct kcds_ebr_state *ebr, struct kcds_ht_cell *node)
 {
-	struct kcds_lf_list_node *next;
+	struct kcds_ht_cell *next;
 	u32 freed = 0;
 
 	for (; node; node = next) {
@@ -111,21 +111,21 @@ u32 ebr_chain_free(struct kcds_ebr_state *ebr, struct kcds_lf_list_node *node)
  * whose lookup would serialize the walks of a stress test on a lock. The name
  * is the one of the DtA table, so that the generic suite runs on either.
  */
-void (*g_kcds_ht_kunit_cell_check)(struct kcds_lf_list_node *cell);
+void (*g_kcds_ht_kunit_cell_check)(struct kcds_ht_cell *cell);
 
-void ht_kunit_cell_reached(struct kcds_lf_list_node *cell)
+void kcds_ht_kunit_cell_reached(struct kcds_ht_cell *cell)
 {
-	void (*check)(struct kcds_lf_list_node *cell) = READ_ONCE(g_kcds_ht_kunit_cell_check);
+	void (*check)(struct kcds_ht_cell *cell) = READ_ONCE(g_kcds_ht_kunit_cell_check);
 
 	if (check)
 		check(cell);
-	KUNIT_STATIC_STUB_REDIRECT(ht_kunit_cell_reached, cell);
+	KUNIT_STATIC_STUB_REDIRECT(kcds_ht_kunit_cell_reached, cell);
 }
 
 /* Called once a scan has found that everybody observed |e|, before anything moves. */
 void (*g_kcds_ht_ebr_scanned)(struct kcds_ht *ht, u64 e);
 
-void ht_ebr_scanned(struct kcds_ebr_state *ebr, u64 e)
+void kcds_ht_ebr_scanned(struct kcds_ebr_state *ebr, u64 e)
 {
 	void (*hook)(struct kcds_ht *ht, u64 e) = READ_ONCE(g_kcds_ht_ebr_scanned);
 
@@ -134,7 +134,7 @@ void ht_ebr_scanned(struct kcds_ebr_state *ebr, u64 e)
 }
 #endif
 
-struct kcds_ebr_state *ebr_alloc(struct kcds_ht *ht)
+struct kcds_ebr_state *kcds_ebr_alloc(struct kcds_ht *ht)
 {
 	struct kcds_ebr_state *ebr;
 
@@ -152,7 +152,7 @@ struct kcds_ebr_state *ebr_alloc(struct kcds_ht *ht)
 	if (!ebr->global)
 		goto err_free;
 
-	if (ebr_limbo_alloc(ebr))
+	if (kcds_ebr_limbo_alloc(ebr))
 		goto err_free;
 
 	return ebr;
@@ -163,14 +163,14 @@ err_free:
 	return NULL;
 }
 
-void ebr_destroy(struct kcds_ebr_state *ebr)
+void kcds_ebr_destroy(struct kcds_ebr_state *ebr)
 {
-	ebr_limbo_destroy(ebr);
+	kcds_ebr_limbo_destroy(ebr);
 	kvfree(ebr->global);
 	kfree(ebr);
 }
 
-int ebr_tid(const struct kcds_ht *ht)
+int kcds_ebr_tid(const struct kcds_ht *ht)
 {
 	struct kcds_shard_wq_worker *worker = kcds_shard_wq_current_worker();
 	unsigned int id;
@@ -193,19 +193,19 @@ int ebr_tid(const struct kcds_ht *ht)
 	return id;
 }
 
-u64 ebr_epoch(const struct kcds_ebr_state *ebr)
+u64 kcds_ebr_epoch(const struct kcds_ebr_state *ebr)
 {
 	return atomic64_read(&ebr->epoch);
 }
 
-size_t ebr_mem_usage(const struct kcds_ebr_state *ebr)
+size_t kcds_ebr_mem_usage(const struct kcds_ebr_state *ebr)
 {
-	return sizeof(*ebr) + ebr->nr_threads * sizeof(*ebr->global) + ebr_limbo_mem_usage(ebr);
+	return sizeof(*ebr) + ebr->nr_threads * sizeof(*ebr->global) + kcds_ebr_limbo_mem_usage(ebr);
 }
 
 #if IS_ENABLED(CONFIG_KUNIT)
 /* Whether |tid| is inside a table operation. */
-bool ht_ebr_is_active(const struct kcds_ht *ht, unsigned int tid)
+bool kcds_ht_ebr_is_active(const struct kcds_ht *ht, unsigned int tid)
 {
 	return kcds_ebr_state_active(READ_ONCE(ht->ebr->global[tid].state));
 }

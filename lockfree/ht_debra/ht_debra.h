@@ -14,27 +14,27 @@
  */
 
 struct kcds_ht;
-struct kcds_lf_list;
+struct kcds_ht_bucket;
 
-struct kcds_lf_list_node {
+struct kcds_ht_cell {
 	/* low bit: deleted (Harris) */
-	struct kcds_lf_list_node *next;
+	struct kcds_ht_cell *next;
 	/* limbo list link, see ebr_local.c and ebr_global.c */
-	struct kcds_lf_list_node *removed_link;
+	struct kcds_ht_cell *removed_link;
 	/* set once when the cell is created, never changed */
 	u64 key;
 	void *value;
 };
 
-typedef struct kcds_lf_list_node *(*kcds_lf_list_node_alloc_op_t)(u64 key, void *ctx);
-typedef struct kcds_lf_list_node *(*kcds_lf_list_node_copy_op_t)(struct kcds_lf_list_node *src,
+typedef struct kcds_ht_cell *(*kcds_lf_list_node_alloc_op_t)(u64 key, void *ctx);
+typedef struct kcds_ht_cell *(*kcds_lf_list_node_copy_op_t)(struct kcds_ht_cell *src,
 							       void *ctx);
-typedef void (*kcds_lf_list_node_dealloc_op_t)(struct kcds_lf_list_node *node, void *ctx);
-typedef bool (*kcds_lf_list_value_get_op_t)(struct kcds_lf_list_node *node, void *ctx);
-typedef bool (*kcds_lf_list_value_is_dead_op_t)(struct kcds_lf_list_node *node, void *ctx);
-typedef void (*kcds_lf_list_value_put_new_op_t)(struct kcds_lf_list_node *node, void *ctx);
+typedef void (*kcds_lf_list_node_dealloc_op_t)(struct kcds_ht_cell *node, void *ctx);
+typedef bool (*kcds_lf_list_value_get_op_t)(struct kcds_ht_cell *node, void *ctx);
+typedef bool (*kcds_lf_list_value_is_dead_op_t)(struct kcds_ht_cell *node, void *ctx);
+typedef void (*kcds_lf_list_value_put_new_op_t)(struct kcds_ht_cell *node, void *ctx);
 
-struct kcds_lf_list_ops {
+struct kcds_ht_cell_ops {
 	/*
 	 * A cell for a new value. Never called with a reserved key: the
 	 * sentinels are part of the table and never come from here.
@@ -74,19 +74,19 @@ struct kcds_lf_list_ops {
  * A bucket is its head sentinel and nothing else: the table keeps everything
  * the buckets have in common, the tail sentinel included.
  */
-struct kcds_lf_list {
-	struct kcds_lf_list_node head;
+struct kcds_ht_bucket {
+	struct kcds_ht_cell head;
 };
 
 struct kcds_debra_state;
 
 struct kcds_ht {
 	/* |bucket_cnt| buckets */
-	struct kcds_lf_list *buckets;
+	struct kcds_ht_bucket *buckets;
 	/* where every bucket ends; never linked behind or marked */
-	struct kcds_lf_list_node tail;
+	struct kcds_ht_cell tail;
 
-	const struct kcds_lf_list_ops *ops;
+	const struct kcds_ht_cell_ops *ops;
 	void *ctx;
 
 	struct kcds_debra_state *debra;
@@ -102,9 +102,9 @@ struct kcds_ht {
  * The cell linked after |cell|, deleted tag stripped. For walking a table no
  * operation runs on any more, such as right before kcds_ht_free().
  */
-static inline struct kcds_lf_list_node *kcds_ht_cell_next(const struct kcds_lf_list_node *cell)
+static inline struct kcds_ht_cell *kcds_ht_cell_next(const struct kcds_ht_cell *cell)
 {
-	return (struct kcds_lf_list_node *)((uintptr_t)READ_ONCE(cell->next) & ~0x1UL);
+	return (struct kcds_ht_cell *)((uintptr_t)READ_ONCE(cell->next) & ~0x1UL);
 }
 
 static inline u64 kcds_ht_entry_cnt(const struct kcds_ht *ht)

@@ -37,7 +37,7 @@ static void dta_recovery_exit(struct kcds_dta_state *dta)
 	atomic_dec(&dta->recovery_active);
 }
 
-u64 dta_calc_max_ts(const struct kcds_dta_state *dta)
+u64 kcds_dta_calc_max_ts(const struct kcds_dta_state *dta)
 {
 	u64 max_ts = 0;
 	unsigned int i;
@@ -64,12 +64,12 @@ u64 dta_calc_max_ts(const struct kcds_dta_state *dta)
  * stalls it here. The timestamp published afterwards may be below that of a
  * participant that began in between: nothing but the record CAS validates it.
  */
-VISIBLE_IF_KUNIT void ht_kunit_begin_computed(unsigned int tid)
+VISIBLE_IF_KUNIT void kcds_ht_kunit_begin_computed(unsigned int tid)
 {
-	KUNIT_STATIC_STUB_REDIRECT(ht_kunit_begin_computed, tid);
+	KUNIT_STATIC_STUB_REDIRECT(kcds_ht_kunit_begin_computed, tid);
 }
 
-void dta_begin_op(struct kcds_dta_state *dta, int tid, struct kcds_lf_list_node *anchor)
+void kcds_dta_begin_op(struct kcds_dta_state *dta, int tid, struct kcds_ht_cell *anchor)
 {
 	struct kcds_dta_global_rec *rec = &dta->global[tid];
 	u64 old_ts;
@@ -85,11 +85,11 @@ void dta_begin_op(struct kcds_dta_state *dta, int tid, struct kcds_lf_list_node 
 		if (kcds_dta_af_is_suspected(old_af))
 			return;
 
-		new_ts = dta_calc_max_ts(dta) + 1;
+		new_ts = kcds_dta_calc_max_ts(dta) + 1;
 		WRITE_ONCE(rec->low_timestamp, new_ts - 1);
 		/* no anchor survives from the last operation: see dta_end_op() */
 		new_af = kcds_dta_af_make(anchor, false, false);
-		ht_kunit_begin_computed(tid);
+		kcds_ht_kunit_begin_computed(tid);
 	} while (!dta_dwcas(rec, old_ts, old_af, new_ts, new_af));
 }
 
@@ -148,8 +148,8 @@ static void dta_end_op(struct kcds_dta_state *dta, int tid)
  * its own recovery, and a recovered one may only return to running by
  * restarting its operation (Figure 1), never in the middle of a traversal.
  */
-bool dta_set_anchor(struct kcds_dta_state *dta, int tid,
-			   struct kcds_lf_list_node *new_anchor)
+bool kcds_dta_set_anchor(struct kcds_dta_state *dta, int tid,
+			   struct kcds_ht_cell *new_anchor)
 {
 	struct kcds_dta_global_rec *rec = &dta->global[tid];
 	u64 old_ts;
@@ -171,9 +171,9 @@ bool dta_set_anchor(struct kcds_dta_state *dta, int tid,
 }
 
 /* Reclamation has read the flags of a record, not yet its timestamp again; KUnit stalls it here. */
-VISIBLE_IF_KUNIT void ht_kunit_record_flags_read(unsigned int tid)
+VISIBLE_IF_KUNIT void kcds_ht_kunit_record_flags_read(unsigned int tid)
 {
-	KUNIT_STATIC_STUB_REDIRECT(ht_kunit_record_flags_read, tid);
+	KUNIT_STATIC_STUB_REDIRECT(kcds_ht_kunit_record_flags_read, tid);
 }
 
 #if IS_ENABLED(CONFIG_KUNIT)
@@ -183,7 +183,7 @@ VISIBLE_IF_KUNIT void ht_kunit_record_flags_read(unsigned int tid)
  * pointer and not a static stub, whose lookup would serialize the walks of a
  * stress test on the lock of the test.
  */
-void (*g_kcds_ht_kunit_cell_check)(struct kcds_lf_list_node *cell);
+void (*g_kcds_ht_kunit_cell_check)(struct kcds_ht_cell *cell);
 #endif
 
 /*
@@ -191,30 +191,30 @@ void (*g_kcds_ht_kunit_cell_check)(struct kcds_lf_list_node *cell);
  * a traversal, or a recovery freezing, copying or splicing a range; KUnit
  * checks the cell here, and stalls a participant anywhere between two anchors.
  */
-void ht_kunit_cell_reached(struct kcds_lf_list_node *cell)
+void kcds_ht_kunit_cell_reached(struct kcds_ht_cell *cell)
 {
 #if IS_ENABLED(CONFIG_KUNIT)
-	void (*check)(struct kcds_lf_list_node *cell) = READ_ONCE(g_kcds_ht_kunit_cell_check);
+	void (*check)(struct kcds_ht_cell *cell) = READ_ONCE(g_kcds_ht_kunit_cell_check);
 
 	if (check)
 		check(cell);
 #endif
-	KUNIT_STATIC_STUB_REDIRECT(ht_kunit_cell_reached, cell);
+	KUNIT_STATIC_STUB_REDIRECT(kcds_ht_kunit_cell_reached, cell);
 }
 
 /* A walk of a recovery has stepped onto |cell|. */
-static void dta_recovery_step(struct kcds_dta_state *dta, struct kcds_lf_list_node *cell)
+static void dta_recovery_step(struct kcds_dta_state *dta, struct kcds_ht_cell *cell)
 {
 #if IS_ENABLED(CONFIG_KUNIT)
 	atomic64_inc(&dta->recovery_walked);
 #endif
-	ht_kunit_cell_reached(cell);
+	kcds_ht_kunit_cell_reached(cell);
 }
 
 /*
  * The timestamp and the flags of a record as one state. The two words change
  * together only by double-width CAS, and a timestamp never comes back: every
- * write of it is dta_calc_max_ts() + 1, above the one it replaces. So flags
+ * write of it is kcds_dta_calc_max_ts() + 1, above the one it replaces. So flags
  * read between two equal loads of the timestamp belong to that timestamp.
  *
  * Two plain loads would not do: a whole recovery can pass between them, and
@@ -229,7 +229,7 @@ static void dta_read_rec(const struct kcds_dta_state *dta, unsigned int tid, u64
 		*ts = READ_ONCE(rec->timestamp);
 		smp_rmb();
 		*af = READ_ONCE(rec->anchor_and_flags);
-		ht_kunit_record_flags_read(tid);
+		kcds_ht_kunit_record_flags_read(tid);
 		smp_rmb();
 	} while (READ_ONCE(rec->timestamp) != *ts);
 }
@@ -283,7 +283,7 @@ static void dta_reclaim_bounds(const struct kcds_dta_state *dta, u64 *out_min_ts
  * notes they can be reclaimed once their thread has resumed, which is what
  * dta_try_reclaim() does with this list).
  */
-static void dta_keep_frozen(struct kcds_dta_local_rec *loc, struct kcds_lf_list_node *node)
+static void dta_keep_frozen(struct kcds_dta_local_rec *loc, struct kcds_ht_cell *node)
 {
 	node->retired_frozen = true;
 	node->removed_link = NULL;
@@ -297,7 +297,7 @@ static void dta_keep_frozen(struct kcds_dta_local_rec *loc, struct kcds_lf_list_
 	loc->frozen_cnt++;
 }
 
-static void dta_retire_push(struct kcds_dta_local_rec *loc, struct kcds_lf_list_node *node)
+static void dta_retire_push(struct kcds_dta_local_rec *loc, struct kcds_ht_cell *node)
 {
 	node->removed_link = NULL;
 
@@ -336,7 +336,7 @@ static void dta_retire_splice_frozen(struct kcds_dta_local_rec *loc)
  * node_dealloc(), once each, so that an implementation counting the cells that
  * point at a value can rely on being told about every one of them.
  */
-static void dta_cell_free(struct kcds_dta_state *dta, struct kcds_lf_list_node *node)
+static void dta_cell_free(struct kcds_dta_state *dta, struct kcds_ht_cell *node)
 {
 	dta->ops->node_dealloc(node, dta->ctx);
 }
@@ -347,11 +347,11 @@ static void dta_cell_free(struct kcds_dta_state *dta, struct kcds_lf_list_node *
  * heads, and is its bucket. No anchor is ever the tail sentinel: a traversal
  * and a recovery stop before the tail, and neither anchors on it.
  */
-static struct kcds_lf_list *dta_anchor_list(const struct kcds_dta_state *dta,
-					   struct kcds_lf_list_node *anchor)
+static struct kcds_ht_bucket *dta_anchor_list(const struct kcds_dta_state *dta,
+					   struct kcds_ht_cell *anchor)
 {
 	if (anchor->key == KCDS_HT_KEY_HEAD_SENTINEL)
-		return container_of(anchor, struct kcds_lf_list, head);
+		return container_of(anchor, struct kcds_ht_bucket, head);
 
 	return ht_bucket(dta->ht, anchor->key);
 }
@@ -362,7 +362,7 @@ static struct kcds_lf_list *dta_anchor_list(const struct kcds_dta_state *dta,
  * a separate list until no thread is stuck or recovered any more.
  */
 static void dta_retire_node(struct kcds_dta_state *dta, int tid,
-			    struct kcds_lf_list_node *node, bool frozen)
+			    struct kcds_ht_cell *node, bool frozen)
 {
 	struct kcds_dta_local_rec *loc = &dta->local[tid];
 	s64 seq = atomic64_read(&dta->recovery_seq);
@@ -370,7 +370,7 @@ static void dta_retire_node(struct kcds_dta_state *dta, int tid,
 	if (atomic_read(&dta->recovery_active))
 		frozen = true;
 
-	node->retire_ts = dta_calc_max_ts(dta) + 1;
+	node->retire_ts = kcds_dta_calc_max_ts(dta) + 1;
 
 	if (atomic64_read(&dta->recovery_seq) != seq)
 		frozen = true;
@@ -389,11 +389,11 @@ static void dta_retire_node(struct kcds_dta_state *dta, int tid,
  * not including last, once the caller's CAS has unlinked them all. A cell
  * whose next pointer is frozen is retired as frozen.
  */
-void dta_retire_span(struct kcds_dta_state *dta, int tid,
-			    struct kcds_lf_list_node *first, struct kcds_lf_list_node *last)
+void kcds_dta_retire_span(struct kcds_dta_state *dta, int tid,
+			    struct kcds_ht_cell *first, struct kcds_ht_cell *last)
 {
-	struct kcds_lf_list_node *node;
-	struct kcds_lf_list_node *raw;
+	struct kcds_ht_cell *node;
+	struct kcds_ht_cell *raw;
 
 	for (node = kcds_ht_strip_all(first); node != last; node = kcds_ht_strip_all(raw)) {
 		raw = READ_ONCE(node->next);
@@ -402,9 +402,9 @@ void dta_retire_span(struct kcds_dta_state *dta, int tid,
 }
 
 /* Copies that were never published go straight back to the ops that made them. */
-static void dta_drop_copies(struct kcds_dta_state *dta, struct kcds_lf_list_node *copy)
+static void dta_drop_copies(struct kcds_dta_state *dta, struct kcds_ht_cell *copy)
 {
-	struct kcds_lf_list_node *nxt;
+	struct kcds_ht_cell *nxt;
 
 	while (copy) {
 		nxt = copy->next;
@@ -424,10 +424,10 @@ static void dta_drop_copies(struct kcds_dta_state *dta, struct kcds_lf_list_node
  * that cannot copy cannot finish; it is up to the implementation to keep it
  * served when the table is full (see KCDS_DTA_SPARE_CELLS).
  */
-static struct kcds_lf_list_node *dta_copy_node(struct kcds_dta_state *dta, int my_tid,
-					      struct kcds_lf_list_node *src, u64 insert_ts)
+static struct kcds_ht_cell *dta_copy_node(struct kcds_dta_state *dta, int my_tid,
+					      struct kcds_ht_cell *src, u64 insert_ts)
 {
-	struct kcds_lf_list_node *copy = dta->ops->node_copy(src, dta->ctx);
+	struct kcds_ht_cell *copy = dta->ops->node_copy(src, dta->ctx);
 
 	if (!copy)
 		return NULL;
@@ -451,13 +451,13 @@ static struct kcds_lf_list_node *dta_copy_node(struct kcds_dta_state *dta, int m
  */
 struct kcds_dta_range_pass {
 	/* the first cell beyond the frozen range */
-	struct kcds_lf_list_node *first_non_frozen;
+	struct kcds_ht_cell *first_non_frozen;
 	/* the frozen value of the anchor's own next pointer */
-	struct kcds_lf_list_node *anchor_next;
+	struct kcds_ht_cell *anchor_next;
 	/* the first cell of the range the copies do not stand for */
-	struct kcds_lf_list_node *chunk_end;
+	struct kcds_ht_cell *chunk_end;
 	/* copies of the live cells before |chunk_end|, in list order */
-	struct kcds_lf_list_node *copies;
+	struct kcds_ht_cell *copies;
 };
 
 /*
@@ -479,13 +479,13 @@ struct kcds_dta_range_pass {
  * Returns false when the recoverer itself was suspected on the way; whatever
  * is frozen by then stays frozen, for the next helper to carry on with.
  */
-static bool dta_freeze_range(struct kcds_lf_list *list, struct kcds_dta_state *dta,
-			     int my_tid, int stuck_tid, struct kcds_lf_list_node *cur,
+static bool dta_freeze_range(struct kcds_ht_bucket *list, struct kcds_dta_state *dta,
+			     int my_tid, int stuck_tid, struct kcds_ht_cell *cur,
 			     u64 low_ts, struct kcds_dta_range_pass *pass)
 {
-	struct kcds_lf_list_node *anchor = cur;
+	struct kcds_ht_cell *anchor = cur;
 	int cnt = 0;
-	struct kcds_lf_list_node *saved_next;
+	struct kcds_ht_cell *saved_next;
 
 	pass->anchor_next = NULL;
 
@@ -521,7 +521,7 @@ static bool dta_freeze_range(struct kcds_lf_list *list, struct kcds_dta_state *d
 				cnt++;
 
 			/* keep the recoverer's own range recoverable */
-			if (my_tid != stuck_tid && !dta_set_anchor(dta, my_tid, cur))
+			if (my_tid != stuck_tid && !kcds_dta_set_anchor(dta, my_tid, cur))
 				return false;
 		}
 
@@ -544,16 +544,16 @@ static bool dta_freeze_range(struct kcds_lf_list *list, struct kcds_dta_state *d
  * range, and everything else leaves the copies standing for a prefix of it,
  * with the rest still frozen for a later pass to replace.
  */
-static void dta_copy_range(struct kcds_lf_list *list, struct kcds_dta_state *dta, int my_tid,
-			   struct kcds_lf_list_node *cur, u32 budget,
+static void dta_copy_range(struct kcds_ht_bucket *list, struct kcds_dta_state *dta, int my_tid,
+			   struct kcds_ht_cell *cur, u32 budget,
 			   struct kcds_dta_range_pass *pass)
 {
-	struct kcds_lf_list_node *local_head = NULL;
-	struct kcds_lf_list_node *local_tail = NULL;
-	u64 max_ts = dta_calc_max_ts(dta);
+	struct kcds_ht_cell *local_head = NULL;
+	struct kcds_ht_cell *local_tail = NULL;
+	u64 max_ts = kcds_dta_calc_max_ts(dta);
 	u32 copied = 0;
-	struct kcds_lf_list_node *copy;
-	struct kcds_lf_list_node *raw;
+	struct kcds_ht_cell *copy;
+	struct kcds_ht_cell *raw;
 
 	while (cur != pass->first_non_frozen) {
 		if (cur != &list->head)
@@ -594,12 +594,12 @@ static void dta_copy_range(struct kcds_lf_list *list, struct kcds_dta_state *dta
  * pass: a pass that ends short leaves the participant suspected, and that is
  * what brings the next helper in.
  */
-static bool dta_freeze_nodes(struct kcds_lf_list *list, struct kcds_dta_state *dta,
+static bool dta_freeze_nodes(struct kcds_ht_bucket *list, struct kcds_dta_state *dta,
 			     int my_tid, int stuck_tid, u64 old_af,
 			     struct kcds_dta_range_pass *pass)
 {
 	u64 low_ts = READ_ONCE(dta->global[stuck_tid].low_timestamp);
-	struct kcds_lf_list_node *anchor = kcds_dta_af_ptr(old_af);
+	struct kcds_ht_cell *anchor = kcds_dta_af_ptr(old_af);
 
 	if (!dta_freeze_range(list, dta, my_tid, stuck_tid, anchor, low_ts, pass))
 		return false;
@@ -627,19 +627,19 @@ static bool dta_freeze_nodes(struct kcds_lf_list *list, struct kcds_dta_state *d
  * bound on the depth. The pass gives up instead and leaves the participant
  * suspected; the next operation to meet a frozen cell helps from its top level.
  */
-static enum kcds_dta_find_rc dta_find_in_recovery(struct kcds_lf_list *list,
+static enum kcds_dta_find_rc dta_find_in_recovery(struct kcds_ht_bucket *list,
 						 struct kcds_dta_state *dta, int my_tid,
-						 int stuck_tid, struct kcds_lf_list_node *copies,
-						 struct kcds_lf_list_node **match,
-						 struct kcds_lf_list_node **splice_prev,
-						 struct kcds_lf_list_node **old_next)
+						 int stuck_tid, struct kcds_ht_cell *copies,
+						 struct kcds_ht_cell **match,
+						 struct kcds_ht_cell **splice_prev,
+						 struct kcds_ht_cell **old_next)
 {
-	struct kcds_lf_list_node *prev_next = READ_ONCE(list->head.next);
-	struct kcds_lf_list_node *cur = kcds_ht_strip_all(prev_next);
-	struct kcds_lf_list_node *prev = &list->head;
-	struct kcds_lf_list_node *want = copies;
+	struct kcds_ht_cell *prev_next = READ_ONCE(list->head.next);
+	struct kcds_ht_cell *cur = kcds_ht_strip_all(prev_next);
+	struct kcds_ht_cell *prev = &list->head;
+	struct kcds_ht_cell *want = copies;
 	bool blocked = false;
-	struct kcds_lf_list_node *raw;
+	struct kcds_ht_cell *raw;
 
 	while (cur && cur != dta->tail) {
 		dta_recovery_step(dta, cur);
@@ -667,7 +667,7 @@ static enum kcds_dta_find_rc dta_find_in_recovery(struct kcds_lf_list *list,
 				 * A self-recovering thread is stuck and cannot drop
 				 * anchors; its timestamp protects this traversal.
 				 */
-				if (my_tid != stuck_tid && !dta_set_anchor(dta, my_tid, prev))
+				if (my_tid != stuck_tid && !kcds_dta_set_anchor(dta, my_tid, prev))
 					return KCDS_DTA_FIND_ABORT;
 				prev = cur;
 				prev_next = raw;
@@ -690,17 +690,17 @@ static enum kcds_dta_find_rc dta_find_in_recovery(struct kcds_lf_list *list,
  * had to be given up (KCDS_DTA_FIND_ABORT); the stalled thread then stays suspected
  * for another helper to finish.
  */
-static bool dta_replace_frozen_nodes(struct kcds_lf_list *list, struct kcds_dta_state *dta,
+static bool dta_replace_frozen_nodes(struct kcds_ht_bucket *list, struct kcds_dta_state *dta,
 				     int my_tid, int stuck_tid,
-				     struct kcds_lf_list_node *new_list,
-				     struct kcds_lf_list_node *chunk_end)
+				     struct kcds_ht_cell *new_list,
+				     struct kcds_ht_cell *chunk_end)
 {
 	u32 retry_cnt = 0;
-	struct kcds_lf_list_node *splice_prev;
-	struct kcds_lf_list_node *copy_tail;
-	struct kcds_lf_list_node *old_next;
-	struct kcds_lf_list_node *match;
-	struct kcds_lf_list_node *node;
+	struct kcds_ht_cell *splice_prev;
+	struct kcds_ht_cell *copy_tail;
+	struct kcds_ht_cell *old_next;
+	struct kcds_ht_cell *match;
+	struct kcds_ht_cell *node;
 	enum kcds_dta_find_rc rc;
 
 	copy_tail = new_list;
@@ -743,7 +743,7 @@ static bool dta_replace_frozen_nodes(struct kcds_lf_list *list, struct kcds_dta_
 		new_list = node;
 	}
 
-	dta_retire_span(dta, my_tid, old_next, chunk_end);
+	kcds_dta_retire_span(dta, my_tid, old_next, chunk_end);
 
 	return true;
 }
@@ -759,7 +759,7 @@ static bool dta_replace_frozen_nodes(struct kcds_lf_list *list, struct kcds_dta_
  * anchor another pass has already moved changes nothing.
  */
 static void dta_advance_anchor(struct kcds_dta_state *dta, int stuck_tid, u64 old_ts,
-			       u64 stuck_af, struct kcds_lf_list_node *chunk_end)
+			       u64 stuck_af, struct kcds_ht_cell *chunk_end)
 {
 	struct kcds_dta_global_rec *rec = &dta->global[stuck_tid];
 
@@ -782,10 +782,10 @@ static void dta_advance_anchor(struct kcds_dta_state *dta, int stuck_tid, u64 ol
  * The anchor's frozen next pointer is CAS-ed by its exact value, so a range
  * another recovery has replaced in the meantime is left alone.
  */
-static void dta_drop_dead_range(struct kcds_lf_list *list, struct kcds_dta_state *dta,
-				int my_tid, struct kcds_lf_list_node *anchor,
-				struct kcds_lf_list_node *anchor_next,
-				struct kcds_lf_list_node *first_non_frozen)
+static void dta_drop_dead_range(struct kcds_ht_bucket *list, struct kcds_dta_state *dta,
+				int my_tid, struct kcds_ht_cell *anchor,
+				struct kcds_ht_cell *anchor_next,
+				struct kcds_ht_cell *first_non_frozen)
 {
 	if (anchor != &list->head || !anchor_next)
 		return;
@@ -793,7 +793,7 @@ static void dta_drop_dead_range(struct kcds_lf_list *list, struct kcds_dta_state
 	if (kcds_ht_lcas(&list->head.next, anchor_next, first_non_frozen) != anchor_next)
 		return;
 
-	dta_retire_span(dta, my_tid, anchor_next, first_non_frozen);
+	kcds_dta_retire_span(dta, my_tid, anchor_next, first_non_frozen);
 }
 
 /*
@@ -807,7 +807,7 @@ static void dta_recover(struct kcds_dta_state *dta, int stuck_tid, int my_tid,
 			u64 old_ts, u64 old_af)
 {
 	struct kcds_dta_global_rec *rec = &dta->global[stuck_tid];
-	struct kcds_lf_list_node *anchor = kcds_dta_af_ptr(old_af);
+	struct kcds_ht_cell *anchor = kcds_dta_af_ptr(old_af);
 	struct kcds_dta_range_pass pass;
 	u64 stuck_af;
 	bool marked;
@@ -840,7 +840,7 @@ static void dta_recover(struct kcds_dta_state *dta, int stuck_tid, int my_tid,
 	}
 
 	if (anchor) {
-		struct kcds_lf_list *list = dta_anchor_list(dta, anchor);
+		struct kcds_ht_bucket *list = dta_anchor_list(dta, anchor);
 
 		/*
 		 * We became suspected ourselves. Freezing cannot be undone, so
@@ -876,7 +876,7 @@ static void dta_recover(struct kcds_dta_state *dta, int stuck_tid, int my_tid,
 
 	/* a failed CAS means another thread has completed this phase */
 	dta_recovery_enter(dta);
-	new_ts = dta_calc_max_ts(dta) + 1;
+	new_ts = kcds_dta_calc_max_ts(dta) + 1;
 	if (dta_dwcas(rec, old_ts, stuck_af, new_ts,
 		      kcds_dta_af_make(anchor, true, true)))
 		atomic64_inc(&dta->recovery_cnt);
@@ -904,7 +904,7 @@ static void dta_help_recovery_except(struct kcds_dta_state *dta, int my_tid, int
 	if (kcds_dta_af_is_stuck(my_af)) {
 		if (!kcds_dta_af_is_recovered(my_af))
 			dta_recover(dta, my_tid, my_tid, my_ts, my_af);
-		dta_begin_op(dta, my_tid, NULL);
+		kcds_dta_begin_op(dta, my_tid, NULL);
 		return;
 	}
 
@@ -927,7 +927,7 @@ static void dta_help_recovery_except(struct kcds_dta_state *dta, int my_tid, int
 	}
 }
 
-void dta_help_recovery(struct kcds_dta_state *dta, int my_tid)
+void kcds_dta_help_recovery(struct kcds_dta_state *dta, int my_tid)
 {
 	dta_help_recovery_except(dta, my_tid, -1);
 }
@@ -969,7 +969,7 @@ static u32 dta_try_reclaim(struct kcds_dta_state *dta, int tid)
 	struct kcds_dta_local_rec *loc = &dta->local[tid];
 	bool blocked = false;
 	u32 freed = 0;
-	struct kcds_lf_list_node *cur;
+	struct kcds_ht_cell *cur;
 	u64 max_rec_ts;
 	bool suspected;
 	u32 min_tid;
@@ -1068,7 +1068,7 @@ static void dta_reclaim_request_run(struct kcds_shard_wq_work *ctx)
 	/* a request that comes in from now on is queued anew */
 	atomic_set(&loc->reclaim_queued, 0);
 
-	dta_begin_op(dta, tid, NULL);
+	kcds_dta_begin_op(dta, tid, NULL);
 	dta_try_reclaim(dta, tid);
 	dta_end_op(dta, tid);
 
@@ -1082,7 +1082,7 @@ static void dta_reclaim_request_run(struct kcds_shard_wq_work *ctx)
  * the table would keep what it buffered for as long as the table lives: after
  * a stall, that may be everything it retired meanwhile.
  */
-void dta_request_reclaim(struct kcds_dta_state *dta, int my_tid)
+void kcds_dta_request_reclaim(struct kcds_dta_state *dta, int my_tid)
 {
 	struct kcds_dta_local_rec *loc;
 	unsigned int i;
@@ -1107,7 +1107,7 @@ void dta_request_reclaim(struct kcds_dta_state *dta, int my_tid)
 	}
 }
 
-struct kcds_dta_state *dta_alloc(struct kcds_ht *ht)
+struct kcds_dta_state *kcds_dta_alloc(struct kcds_ht *ht)
 {
 	struct kcds_dta_local_block *block;
 	struct kcds_dta_state *dta;
@@ -1153,13 +1153,13 @@ struct kcds_dta_state *dta_alloc(struct kcds_ht *ht)
  * |own_request|: a reclaim request is still queued on the worker this runs
  * on. It runs only after this returns, and frees the local records then.
  */
-void dta_free(struct kcds_dta_state *dta, bool own_request)
+void kcds_dta_free(struct kcds_dta_state *dta, bool own_request)
 {
 	struct kcds_dta_local_block *block = container_of(dta->local,
 							       struct kcds_dta_local_block,
 							       rec[0]);
-	struct kcds_lf_list_node *node;
-	struct kcds_lf_list_node *nxt;
+	struct kcds_ht_cell *node;
+	struct kcds_ht_cell *nxt;
 	unsigned int i;
 
 	for (i = 0; i < dta->nr_threads; i++) {
@@ -1185,7 +1185,7 @@ void dta_free(struct kcds_dta_state *dta, bool own_request)
  * [DtA] 4.1: participants are the kcds_shard_wq workers created before the table.
  * Any other caller fails its operation.
  */
-int ht_tid(const struct kcds_ht *ht)
+int kcds_ht_tid(const struct kcds_ht *ht)
 {
 	struct kcds_shard_wq_worker *worker = kcds_shard_wq_current_worker();
 	unsigned int id;
@@ -1215,7 +1215,7 @@ int ht_tid(const struct kcds_ht *ht)
  * are scanned then whatever the thresholds say, since some of them may be the
  * very cells the allocator is out of. Returns the number of cells given back.
  */
-u32 ht_op_end(struct kcds_ht *ht, int tid, bool no_cell)
+u32 kcds_ht_op_end(struct kcds_ht *ht, int tid, bool no_cell)
 {
 	struct kcds_dta_state *dta = ht->dta;
 	struct kcds_dta_local_rec *loc = &dta->local[tid];
@@ -1244,7 +1244,7 @@ u32 ht_op_end(struct kcds_ht *ht, int tid, bool no_cell)
  * idle participant protects nothing, so the cell it names can be freed and
  * reused, and a recovery that catches the record afterwards walks into it.
  */
-bool ht_kunit_participant_holds_anchor(const struct kcds_ht *ht, unsigned int tid)
+bool kcds_ht_kunit_participant_holds_anchor(const struct kcds_ht *ht, unsigned int tid)
 {
 	u64 af = READ_ONCE(ht->dta->global[tid].anchor_and_flags);
 
@@ -1256,7 +1256,7 @@ bool ht_kunit_participant_holds_anchor(const struct kcds_ht *ht, unsigned int ti
  * resumed its operation. A pass that ends short of the whole range leaves it
  * this way, for the next pass to carry on with.
  */
-bool ht_kunit_participant_is_suspected(const struct kcds_ht *ht, unsigned int tid)
+bool kcds_ht_kunit_participant_is_suspected(const struct kcds_ht *ht, unsigned int tid)
 {
 	u64 af = READ_ONCE(ht->dta->global[tid].anchor_and_flags);
 
@@ -1264,19 +1264,19 @@ bool ht_kunit_participant_is_suspected(const struct kcds_ht *ht, unsigned int ti
 }
 
 /* Passes of recoveries that gave up on a range frozen for someone else. */
-u64 ht_kunit_recovery_aborts(const struct kcds_ht *ht)
+u64 kcds_ht_kunit_recovery_aborts(const struct kcds_ht *ht)
 {
 	return atomic64_read(&ht->dta->recovery_aborts);
 }
 
 /* Cells the walks of recoveries have stepped on, freezing, copying and splicing. */
-u64 ht_kunit_recovery_walked(const struct kcds_ht *ht)
+u64 kcds_ht_kunit_recovery_walked(const struct kcds_ht *ht)
 {
 	return atomic64_read(&ht->dta->recovery_walked);
 }
 
 /* Reclaim requests queued on the workers of participants and not run yet. */
-bool ht_kunit_reclaim_requests_pending(const struct kcds_ht *ht)
+bool kcds_ht_kunit_reclaim_requests_pending(const struct kcds_ht *ht)
 {
 	return atomic_read(&ht->dta->reclaim_pending);
 }

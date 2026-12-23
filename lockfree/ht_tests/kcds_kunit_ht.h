@@ -178,7 +178,7 @@ struct kcds_ht_test_ctx {
 	 * The cell a parked traversal stands on, and whether the table has given
 	 * it back while the traversal still was to read it.
 	 */
-	struct kcds_lf_list_node *held_cell;
+	struct kcds_ht_cell *held_cell;
 	bool held_cell_freed;
 
 	/*
@@ -259,16 +259,16 @@ struct kcds_ht_test_job {
 #if KCDS_HT_HAS_RECOVERY
 	unsigned int deadline_ms;
 	/* kcds_ht_insert_node(): the caller's cell */
-	struct kcds_lf_list_node *node;
+	struct kcds_ht_cell *node;
 #endif
 	/* keys of the randomized cases, seeded per job from the seed of the case */
 	struct rnd_state rnd;
 };
 
-extern const struct kcds_lf_list_ops g_kcds_ht_test_ops_norefs;
+extern const struct kcds_ht_cell_ops g_kcds_ht_test_ops_norefs;
 
-struct kcds_lf_list_node *kcds_ht_test_node_alloc(u64 key, void *priv);
-void kcds_ht_test_node_dealloc(struct kcds_lf_list_node *node, void *priv);
+struct kcds_ht_cell *kcds_ht_test_node_alloc(u64 key, void *priv);
+void kcds_ht_test_node_dealloc(struct kcds_ht_cell *node, void *priv);
 struct kcds_shard_wq_worker *kcds_ht_test_worker(struct kcds_ht_test_ctx *ctx, unsigned int wq_idx,
 				      unsigned int worker);
 struct kcds_ht_test_job *kcds_ht_test_job_new(struct kunit *test);
@@ -288,8 +288,8 @@ void *kcds_ht_test_find(struct kcds_ht_test_ctx *ctx, u64 key);
 bool kcds_ht_test_remove(struct kcds_ht_test_ctx *ctx, u64 key);
 bool kcds_ht_test_release_key(struct kcds_ht_test_ctx *ctx, u64 key);
 void kcds_ht_test_bucket_keys(struct kcds_ht_test_ctx *ctx, u64 *keys, unsigned int cnt);
-void kcds_ht_test_cell_reached_stub(struct kcds_lf_list_node *cell);
-void kcds_ht_test_cell_linking_stub(struct kcds_lf_list_node *cell);
+void kcds_ht_test_cell_reached_stub(struct kcds_ht_cell *cell);
+void kcds_ht_test_cell_linking_stub(struct kcds_ht_cell *cell);
 void kcds_ht_test_park_lookup(struct kcds_ht_test_ctx *ctx, struct kcds_ht_test_job *job,
 			     u64 park_key, u64 key);
 struct kcds_ht_test_value *kcds_ht_test_insert_eventually(struct kcds_ht_test_ctx *ctx, u64 key);
@@ -298,7 +298,7 @@ unsigned int kcds_ht_test_value_published(struct kcds_ht_test_ctx *ctx,
 unsigned int kcds_ht_test_values_held(struct kcds_ht_test_ctx *ctx);
 u64 kcds_ht_test_seed_get(struct kunit *test);
 int kcds_ht_test_create_table_ops(struct kcds_ht_test_ctx *ctx, u64 size, int cells,
-				 const struct kcds_lf_list_ops *ops);
+				 const struct kcds_ht_cell_ops *ops);
 int kcds_ht_test_create_table(struct kcds_ht_test_ctx *ctx, u64 size, int cells);
 int kcds_ht_test_create_table_reserve(struct kcds_ht_test_ctx *ctx, u64 size, int cells,
 				     int reserve);

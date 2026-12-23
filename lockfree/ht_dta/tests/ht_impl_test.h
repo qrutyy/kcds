@@ -11,7 +11,7 @@
 #define KCDS_HT_OPS_NONPREEMPTIBLE	0
 
 /* a participant stalled past its anchor holds back reclamation until recovered */
-#define kcds_ht_test_stall_hook		ht_kunit_anchor_dropped
+#define kcds_ht_test_stall_hook		kcds_ht_kunit_anchor_dropped
 
 /* Cells node_copy() may take on top of the pool, as a real consumer keeps. */
 #define KCDS_HT_TEST_RECOVERY_RESERVE	(4 * KCDS_DTA_SPARE_LIMIT)

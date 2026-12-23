@@ -5,15 +5,15 @@
  *
  * Modified by Mikhail Gavrilenko on 11.03.25
  * Changes: add remove, get_last, get_prev methods
- * Fixed some issues with remove. Modified the TAIL_VALUE and data types that appear in structur.
+ * Fixed some issues with remove. Modified the KCDS_SKIPLIST_TAIL_VALUE and data types that appear in structur.
  * Add var initialisation and BUG_ON's. Change kmalloc/kzalloc allocations to kmem_cache usage.
  */
 
 #include "skiplist.h"
 
-static void free_node_full(struct skiplist_node *node, struct kmem_cache *node_cache)
+static void free_node_full(struct kcds_skiplist_node *node, struct kmem_cache *node_cache)
 {
-	struct skiplist_node *temp = NULL;
+	struct kcds_skiplist_node *temp = NULL;
 
 	while (node) {
 		temp = node->lower;
@@ -23,12 +23,12 @@ static void free_node_full(struct skiplist_node *node, struct kmem_cache *node_c
 	return;
 }
 
-static struct skiplist_node *create_node_tall(u64 key, void **value, s32 h, struct kmem_cache *node_cache)
+static struct kcds_skiplist_node *create_node_tall(u64 key, void **value, s32 h, struct kmem_cache *node_cache)
 {
 	BUG_ON(!node_cache);
 
-	struct skiplist_node *last = NULL;
-	struct skiplist_node *curr = NULL;
+	struct kcds_skiplist_node *last = NULL;
+	struct kcds_skiplist_node *curr = NULL;
 	s32 curr_h = 0;
 
 	last = NULL;
@@ -50,28 +50,28 @@ alloc_fail:
 	return NULL;
 }
 
-static inline struct skiplist_node *create_node(u64 key, void *value, struct kmem_cache *node_cache)
+static inline struct kcds_skiplist_node *create_node(u64 key, void *value, struct kmem_cache *node_cache)
 {
 	return create_node_tall(key, value, 1, node_cache);
 }
 
-struct skiplist *skiplist_init(struct kmem_cache *node_cache)
+struct kcds_skiplist *kcds_skiplist_init(struct kmem_cache *node_cache)
 {
 	BUG_ON(!node_cache);
 
-	struct skiplist *sl = NULL;
-	struct skiplist_node *head = NULL;
-	struct skiplist_node *tail = NULL;
+	struct kcds_skiplist *sl = NULL;
+	struct kcds_skiplist_node *head = NULL;
+	struct kcds_skiplist_node *tail = NULL;
 
 	sl = kzalloc(sizeof(*sl), GFP_KERNEL);
-	head = create_node(HEAD_KEY, HEAD_VALUE, node_cache);
-	tail = create_node(TAIL_KEY, TAIL_VALUE, node_cache);
+	head = create_node(KCDS_SKIPLIST_HEAD_KEY, KCDS_SKIPLIST_HEAD_VALUE, node_cache);
+	tail = create_node(KCDS_SKIPLIST_TAIL_KEY, KCDS_SKIPLIST_TAIL_VALUE, node_cache);
 	if (!sl || !head || !tail)
 		goto alloc_fail;
 
 	sl->head = head;
 	sl->head_lvl = 0;
-	sl->max_lvl = MAX_LVL;
+	sl->max_lvl = KCDS_SKIPLIST_MAX_LVL;
 	head->next = tail;
 
 	return sl;
@@ -83,10 +83,10 @@ alloc_fail:
 	return NULL;
 }
 
-struct skiplist_node *skiplist_find_node(struct skiplist *sl, u64 key)
+struct kcds_skiplist_node *kcds_skiplist_find_node(struct kcds_skiplist *sl, u64 key)
 {
 	BUG_ON(!sl);
-	struct skiplist_node *curr = sl->head;
+	struct kcds_skiplist_node *curr = sl->head;
 
 	while (curr) {
 		if (curr->next->key == key)
@@ -100,16 +100,16 @@ struct skiplist_node *skiplist_find_node(struct skiplist *sl, u64 key)
 	return NULL;
 }
 
-static s32 move_head_and_tail_up(struct skiplist *sl, int lvls_up, struct kmem_cache *node_cache)
+static s32 move_head_and_tail_up(struct kcds_skiplist *sl, int lvls_up, struct kmem_cache *node_cache)
 {
 	BUG_ON(!sl || !node_cache);
-	struct skiplist_node *head_ext = NULL;
-	struct skiplist_node *tail_ext = NULL;
-	struct skiplist_node *curr = NULL;
-	struct skiplist_node *temp = NULL;
+	struct kcds_skiplist_node *head_ext = NULL;
+	struct kcds_skiplist_node *tail_ext = NULL;
+	struct kcds_skiplist_node *curr = NULL;
+	struct kcds_skiplist_node *temp = NULL;
 
-	head_ext = create_node_tall(HEAD_KEY, HEAD_VALUE, lvls_up, node_cache);
-	tail_ext = create_node_tall(TAIL_KEY, TAIL_VALUE, lvls_up, node_cache);
+	head_ext = create_node_tall(KCDS_SKIPLIST_HEAD_KEY, KCDS_SKIPLIST_HEAD_VALUE, lvls_up, node_cache);
+	tail_ext = create_node_tall(KCDS_SKIPLIST_TAIL_KEY, KCDS_SKIPLIST_TAIL_VALUE, lvls_up, node_cache);
 
 	if (!head_ext || !tail_ext)
 		goto alloc_fail;
@@ -126,7 +126,7 @@ static s32 move_head_and_tail_up(struct skiplist *sl, int lvls_up, struct kmem_c
 	}
 
 	curr->lower = sl->head;
-	temp->lower = skiplist_find_node(sl, TAIL_KEY);
+	temp->lower = kcds_skiplist_find_node(sl, KCDS_SKIPLIST_TAIL_KEY);
 	sl->head = head_ext;
 
 	return 0;
@@ -138,7 +138,7 @@ alloc_fail:
 	return -ENOMEM;
 }
 
-static s32 move_up_if_lvl_nex(struct skiplist *sl, int lvl, struct kmem_cache *node_cache)
+static s32 move_up_if_lvl_nex(struct kcds_skiplist *sl, int lvl, struct kmem_cache *node_cache)
 {
 	BUG_ON(!sl);
 	u32 diff = 0;
@@ -173,11 +173,11 @@ static s32 get_random_lvl(int max)
 	return lvl;
 }
 
-static void get_prev_nodes(u64 key, struct skiplist *sl, struct skiplist_node **buf, s32 lvl)
+static void get_prev_nodes(u64 key, struct kcds_skiplist *sl, struct kcds_skiplist_node **buf, s32 lvl)
 {
 	BUG_ON(!sl); // mb check the buf
 
-	struct skiplist_node *curr = NULL;
+	struct kcds_skiplist_node *curr = NULL;
 	s32 curr_lvl = 0;
 
 	curr = sl->head;
@@ -194,13 +194,13 @@ static void get_prev_nodes(u64 key, struct skiplist *sl, struct skiplist_node **
 	}
 }
 
-static struct skiplist_node *skiplist_insert_at_lvl(u64 key, void *value, struct skiplist *sl, s32 lvl, struct kmem_cache *node_cache)
+static struct kcds_skiplist_node *skiplist_insert_at_lvl(u64 key, void *value, struct kcds_skiplist *sl, s32 lvl, struct kmem_cache *node_cache)
 {
 	BUG_ON(!sl);
 
-	struct skiplist_node *prev[MAX_LVL + 1];
-	struct skiplist_node *new = NULL;
-	struct skiplist_node *temp = NULL;
+	struct kcds_skiplist_node *prev[KCDS_SKIPLIST_MAX_LVL + 1];
+	struct kcds_skiplist_node *new = NULL;
+	struct kcds_skiplist_node *temp = NULL;
 	s32 i = 0;
 
 	get_prev_nodes(key, sl, prev, lvl);
@@ -226,15 +226,15 @@ fail:
 	return ERR_PTR(-ENOMEM);
 }
 
-struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
+struct kcds_skiplist_node *kcds_skiplist_insert(struct kcds_skiplist *sl, u64 key, void *value, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
 {
 	BUG_ON(!sl || !node_cache);
-	struct skiplist_node *old = NULL;
-	struct skiplist_node *new = NULL;
+	struct kcds_skiplist_node *old = NULL;
+	struct kcds_skiplist_node *new = NULL;
 	s32 lvl = 0;
 	s32 err = 0;
 
-	old = skiplist_find_node(sl, key);
+	old = kcds_skiplist_find_node(sl, key);
 	if (old)
 		return old;
 
@@ -253,13 +253,13 @@ fail:
 	return ERR_PTR(err);
 }
 
-void skiplist_free(struct skiplist *sl, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
+void kcds_skiplist_free(struct kcds_skiplist *sl, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
 {
 	BUG_ON(!sl || !node_cache);
-	struct skiplist_node *curr = NULL;
-	struct skiplist_node *next = NULL;
-	struct skiplist_node *tofree = NULL;
-	struct skiplist_node *tofree_stack[MAX_LVL + 1];
+	struct kcds_skiplist_node *curr = NULL;
+	struct kcds_skiplist_node *next = NULL;
+	struct kcds_skiplist_node *tofree = NULL;
+	struct kcds_skiplist_node *tofree_stack[KCDS_SKIPLIST_MAX_LVL + 1];
 	s32 stack_i = 0;
 
 	if (!sl)
@@ -290,20 +290,20 @@ void skiplist_free(struct skiplist *sl, struct kmem_cache *node_cache, struct km
 	kfree(sl);
 }
 
-void skiplist_print(struct skiplist *sl)
+void kcds_skiplist_print(struct kcds_skiplist *sl)
 {
 	BUG_ON(!sl);
 
-	struct skiplist_node *curr = NULL;
-	struct skiplist_node *head = NULL;
+	struct kcds_skiplist_node *curr = NULL;
+	struct kcds_skiplist_node *head = NULL;
 
 	head = sl->head;
 	while (head) {
 		curr = head;
 		while (curr) {
-			if (curr->key == HEAD_KEY && curr->value == HEAD_VALUE)
+			if (curr->key == KCDS_SKIPLIST_HEAD_KEY && curr->value == KCDS_SKIPLIST_HEAD_VALUE)
 				pr_cont("head->");
-			else if (curr->key == TAIL_KEY && curr->value == TAIL_VALUE)
+			else if (curr->key == KCDS_SKIPLIST_TAIL_KEY && curr->value == KCDS_SKIPLIST_TAIL_VALUE)
 				pr_cont("tail->");
 			else
 				pr_cont("(%llu-%p)->", curr->key, curr->value);
@@ -315,15 +315,15 @@ void skiplist_print(struct skiplist *sl)
 	}
 }
 
-void skiplist_remove(struct skiplist *sl, u64 key, struct kmem_cache *value_cache)
+void kcds_skiplist_remove(struct kcds_skiplist *sl, u64 key, struct kmem_cache *value_cache)
 {
 	BUG_ON(!sl);
 
 	if (!(sl && sl->head))
 		return;
 
-	struct skiplist_node *curr = sl->head;
-	struct skiplist_node *prev[MAX_LVL + 1];
+	struct kcds_skiplist_node *curr = sl->head;
+	struct kcds_skiplist_node *prev[KCDS_SKIPLIST_MAX_LVL + 1];
 	s32 i;
 
 	for (i = sl->head_lvl; i >= 0; --i) {
@@ -346,7 +346,7 @@ void skiplist_remove(struct skiplist *sl, u64 key, struct kmem_cache *value_cach
 		}
 
 		while (sl->head_lvl > 0 && !sl->head->next) {
-			struct skiplist_node *old_head = sl->head;
+			struct kcds_skiplist_node *old_head = sl->head;
 
 			sl->head = sl->head->lower;
 			kfree(old_head);
@@ -357,26 +357,26 @@ void skiplist_remove(struct skiplist *sl, u64 key, struct kmem_cache *value_cach
 	}
 }
 
-u64 skiplist_last(struct skiplist *sl)
+u64 kcds_skiplist_last(struct kcds_skiplist *sl)
 {
 	BUG_ON(!sl);
 
-	struct skiplist_node *curr = sl->head;
+	struct kcds_skiplist_node *curr = sl->head;
 
 	while (curr->lower)
 		curr = curr->lower;
 
-	while (curr->next && curr->next->key && curr->next->key != TAIL_KEY)
+	while (curr->next && curr->next->key && curr->next->key != KCDS_SKIPLIST_TAIL_KEY)
 		curr = curr->next;
 
 	return curr->key;
 }
 
-struct skiplist_node *skiplist_prev(struct skiplist *sl, u64 key, u64 *prev_key)
+struct kcds_skiplist_node *kcds_skiplist_prev(struct kcds_skiplist *sl, u64 key, u64 *prev_key)
 {
 	BUG_ON(!sl);
 
-	struct skiplist_node *curr = sl->head;
+	struct kcds_skiplist_node *curr = sl->head;
 
 	while (curr) {
 		while (curr->next && curr->next->key < key)
@@ -393,7 +393,7 @@ struct skiplist_node *skiplist_prev(struct skiplist *sl, u64 key, u64 *prev_key)
 	return NULL;
 }
 
-inline bool skiplist_is_empty(struct skiplist *sl)
+inline bool kcds_skiplist_is_empty(struct kcds_skiplist *sl)
 {
 	BUG_ON(!sl);
 	return sl->head_lvl == 0;

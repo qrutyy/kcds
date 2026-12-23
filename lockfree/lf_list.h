@@ -5,15 +5,15 @@
 
 #include "marked_pointers.h"
 
-struct lf_list_node {
-	struct lf_list_node *next;
-	struct lf_list_node *removed_link;
+struct kcds_lf_list_node {
+	struct kcds_lf_list_node *next;
+	struct kcds_lf_list_node *removed_link;
 	void *value;
 	u64 key;
 };
 
-struct lf_list {
-	struct lf_list_node *head, *tail;
+struct kcds_lf_list {
+	struct kcds_lf_list_node *head, *tail;
 	atomic64_t removed_stack_head;
 	atomic64_t size;
 };
@@ -23,9 +23,9 @@ struct lf_list {
  *
  * @param list_node_cache - node cache ;)
  *
- * @return lf_list pointer on success, NULL on error
+ * @return kcds_lf_list pointer on success, NULL on error
  */
-struct lf_list *lf_list_init(struct kmem_cache *node_cache);
+struct kcds_lf_list *kcds_lf_list_init(struct kmem_cache *node_cache);
 /**
  * Frees the memory allocated for linked list.
  *
@@ -35,7 +35,7 @@ struct lf_list *lf_list_init(struct kmem_cache *node_cache);
  *
  * @return void
  */
-void lf_list_free(struct lf_list *list, struct kmem_cache *node_cache, struct kmem_cache *value_cache);
+void kcds_lf_list_free(struct kcds_lf_list *list, struct kmem_cache *node_cache, struct kmem_cache *value_cache);
 
 /**
  * Adds element to the list in sorted (ascending) order.
@@ -47,7 +47,7 @@ void lf_list_free(struct lf_list *list, struct kmem_cache *node_cache, struct km
  *
  * @return pointer to inserted node on success, NULL on error
  */
-struct lf_list_node *lf_list_add(struct lf_list *list, u64 key, void *val, struct kmem_cache *lf_list_node_cache);
+struct kcds_lf_list_node *kcds_lf_list_add(struct kcds_lf_list *list, u64 key, void *val, struct kmem_cache *lf_list_node_cache);
 
 /* The deletion is logical and consists of setting the node mark bit to 1.
  * After logically deleting the node - it is added into removed_stack for future memory reclamation.
@@ -58,7 +58,7 @@ struct lf_list_node *lf_list_add(struct lf_list *list, u64 key, void *val, struc
  *
  * @return true on success (if found and removed), false on error
  */
-bool lf_list_remove(struct lf_list *list, u64 key);
+bool kcds_lf_list_remove(struct kcds_lf_list *list, u64 key);
 
 /* Looks for value val, it
  *  - returns right_node owning val (if present) or its immediately higher
@@ -79,6 +79,6 @@ bool lf_list_remove(struct lf_list *list, u64 key);
  *
  * @return node on success, NULL on error
  */
-struct lf_list_node *lf_list_lookup(struct lf_list *list, u64 key, struct lf_list_node **left_node);
+struct kcds_lf_list_node *kcds_lf_list_lookup(struct kcds_lf_list *list, u64 key, struct kcds_lf_list_node **left_node);
 
 #endif

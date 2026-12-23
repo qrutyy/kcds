@@ -22,7 +22,7 @@ MODULE_PARM_DESC(ht_test_seed, "seed of the kcds_ht KUnit stress cases, 0 for a 
 
 /* A cell of the test ops; |fallback| is one that did not come from the pool. */
 struct kcds_ht_test_cell {
-	struct kcds_lf_list_node node;
+	struct kcds_ht_cell node;
 #if KCDS_HT_HAS_RECOVERY
 	bool fallback;
 #endif
@@ -34,7 +34,7 @@ struct kcds_ht_test_cell {
 /* The fixture of the running case, for the walk hook, which has no context. */
 static struct kcds_ht_test_ctx *g_kcds_ht_test_ctx;
 
-static struct kcds_ht_test_cell *ht_test_cell_of(struct kcds_lf_list_node *node)
+static struct kcds_ht_test_cell *ht_test_cell_of(struct kcds_ht_cell *node)
 {
 	return container_of(node, struct kcds_ht_test_cell, node);
 }
@@ -79,7 +79,7 @@ static struct kcds_ht_test_cell *ht_test_cell_get(struct kcds_ht_test_ctx *ctx)
  * full table does not also block the recovery that has to run to drain it, and
  * past those, the fallback when the test turns it on.
  */
-static struct kcds_lf_list_node *ht_test_node_new(struct kcds_ht_test_ctx *ctx, bool for_recovery)
+static struct kcds_ht_cell *ht_test_node_new(struct kcds_ht_test_ctx *ctx, bool for_recovery)
 {
 	int limit = ctx->nodes_max;
 	struct kcds_ht_test_cell *cell;
@@ -115,7 +115,7 @@ static struct kcds_lf_list_node *ht_test_node_new(struct kcds_ht_test_ctx *ctx, 
 }
 
 /* True, and counted, when |node| is a cell the table has already given back. */
-static bool ht_test_cell_is_freed(struct kcds_ht_test_ctx *ctx, struct kcds_lf_list_node *node)
+static bool ht_test_cell_is_freed(struct kcds_ht_test_ctx *ctx, struct kcds_ht_cell *node)
 {
 	if (!READ_ONCE(ht_test_cell_of(node)->freed))
 		return false;
@@ -125,7 +125,7 @@ static bool ht_test_cell_is_freed(struct kcds_ht_test_ctx *ctx, struct kcds_lf_l
 }
 
 /* g_kcds_ht_kunit_cell_check: every cell a walk of the table steps on. */
-static void ht_test_cell_check(struct kcds_lf_list_node *node)
+static void ht_test_cell_check(struct kcds_ht_cell *node)
 {
 	struct kcds_ht_test_ctx *ctx = READ_ONCE(g_kcds_ht_test_ctx);
 
@@ -137,7 +137,7 @@ static void ht_test_cell_check(struct kcds_lf_list_node *node)
  * Gives a cell back to where ht_test_node_new() took it from, and keeps its
  * memory in the quarantine.
  */
-static void ht_test_cell_put(struct kcds_ht_test_ctx *ctx, struct kcds_lf_list_node *node)
+static void ht_test_cell_put(struct kcds_ht_test_ctx *ctx, struct kcds_ht_cell *node)
 {
 	struct kcds_ht_test_cell *cell = ht_test_cell_of(node);
 
@@ -161,11 +161,11 @@ static void ht_test_cell_put(struct kcds_ht_test_ctx *ctx, struct kcds_lf_list_n
 	spin_unlock(&ctx->quarantine_lock);
 }
 
-struct kcds_lf_list_node *kcds_ht_test_node_alloc(u64 key, void *priv)
+struct kcds_ht_cell *kcds_ht_test_node_alloc(u64 key, void *priv)
 {
 	struct kcds_ht_test_ctx *ctx = priv;
 	struct kcds_ht_test_value *value;
-	struct kcds_lf_list_node *node;
+	struct kcds_ht_cell *node;
 
 	if (kcds_ht_key_is_reserved(key)) {
 		atomic_inc(&ctx->sentinel_calls);
@@ -211,10 +211,10 @@ struct kcds_lf_list_node *kcds_ht_test_node_alloc(u64 key, void *priv)
 }
 
 #if KCDS_HT_HAS_RECOVERY
-static struct kcds_lf_list_node *ht_test_node_copy(struct kcds_lf_list_node *src, void *priv)
+static struct kcds_ht_cell *ht_test_node_copy(struct kcds_ht_cell *src, void *priv)
 {
 	struct kcds_ht_test_ctx *ctx = priv;
-	struct kcds_lf_list_node *node;
+	struct kcds_ht_cell *node;
 
 	if (kcds_ht_key_is_reserved(src->key)) {
 		atomic_inc(&ctx->sentinel_calls);
@@ -240,7 +240,7 @@ static struct kcds_lf_list_node *ht_test_node_copy(struct kcds_lf_list_node *src
 }
 #endif /* KCDS_HT_HAS_RECOVERY */
 
-void kcds_ht_test_node_dealloc(struct kcds_lf_list_node *node, void *priv)
+void kcds_ht_test_node_dealloc(struct kcds_ht_cell *node, void *priv)
 {
 	struct kcds_ht_test_ctx *ctx = priv;
 	struct kcds_ht_test_value *value;
@@ -262,7 +262,7 @@ void kcds_ht_test_node_dealloc(struct kcds_lf_list_node *node, void *priv)
 	atomic_inc(&ctx->nodes_freed);
 }
 
-static refcount_t *ht_test_node_ref(struct kcds_lf_list_node *node, void *priv)
+static refcount_t *ht_test_node_ref(struct kcds_ht_cell *node, void *priv)
 {
 	struct kcds_ht_test_ctx *ctx = priv;
 
@@ -274,22 +274,22 @@ static refcount_t *ht_test_node_ref(struct kcds_lf_list_node *node, void *priv)
 	return &((struct kcds_ht_test_value *)node->value)->ref;
 }
 
-static bool ht_test_value_get(struct kcds_lf_list_node *node, void *priv)
+static bool ht_test_value_get(struct kcds_ht_cell *node, void *priv)
 {
 	return refcount_inc_not_zero(ht_test_node_ref(node, priv));
 }
 
-static bool ht_test_value_is_dead(struct kcds_lf_list_node *node, void *priv)
+static bool ht_test_value_is_dead(struct kcds_ht_cell *node, void *priv)
 {
 	return !refcount_read(ht_test_node_ref(node, priv));
 }
 
-static void ht_test_value_put_new(struct kcds_lf_list_node *node, void *priv)
+static void ht_test_value_put_new(struct kcds_ht_cell *node, void *priv)
 {
 	WARN_ON(!refcount_dec_and_test(ht_test_node_ref(node, priv)));
 }
 
-static const struct kcds_lf_list_ops g_kcds_ht_test_ops = {
+static const struct kcds_ht_cell_ops g_kcds_ht_test_ops = {
 	.node_alloc	= kcds_ht_test_node_alloc,
 #if KCDS_HT_HAS_RECOVERY
 	.node_copy	= ht_test_node_copy,
@@ -301,7 +301,7 @@ static const struct kcds_lf_list_ops g_kcds_ht_test_ops = {
 };
 
 /* The same cells and values, but the table is not told about references. */
-const struct kcds_lf_list_ops g_kcds_ht_test_ops_norefs = {
+const struct kcds_ht_cell_ops g_kcds_ht_test_ops_norefs = {
 	.node_alloc	= kcds_ht_test_node_alloc,
 #if KCDS_HT_HAS_RECOVERY
 	.node_copy	= ht_test_node_copy,
@@ -451,7 +451,7 @@ void kcds_ht_test_bucket_keys(struct kcds_ht_test_ctx *ctx, u64 *keys, unsigned 
  * before the traversal reads that cell's next pointer; and a second one on the
  * cell of |park2_key|, when armed.
  */
-void kcds_ht_test_cell_reached_stub(struct kcds_lf_list_node *cell)
+void kcds_ht_test_cell_reached_stub(struct kcds_ht_cell *cell)
 {
 	struct kunit *test = kunit_get_current_test();
 	struct kcds_ht_test_ctx *ctx;
@@ -473,7 +473,7 @@ void kcds_ht_test_cell_reached_stub(struct kcds_lf_list_node *cell)
 }
 
 /* Parks an insertion once, right before it links its cell. */
-void kcds_ht_test_cell_linking_stub(struct kcds_lf_list_node *cell)
+void kcds_ht_test_cell_linking_stub(struct kcds_ht_cell *cell)
 {
 	struct kunit *test = kunit_get_current_test();
 	struct kcds_ht_test_ctx *ctx;
@@ -496,7 +496,7 @@ void kcds_ht_test_park_lookup(struct kcds_ht_test_ctx *ctx, struct kcds_ht_test_
 	init_completion(&ctx->release);
 	ctx->park_key = park_key;
 	atomic_set(&ctx->park_armed, 1);
-	kunit_activate_static_stub(ctx->test, ht_kunit_cell_reached,
+	kunit_activate_static_stub(ctx->test, kcds_ht_kunit_cell_reached,
 				   kcds_ht_test_cell_reached_stub);
 	job->key = key;
 	job->stub_visible = true;
@@ -579,7 +579,7 @@ u64 kcds_ht_test_seed_get(struct kunit *test)
 }
 
 static int ht_test_create_table(struct kcds_ht_test_ctx *ctx, u64 size, int cells,
-				int reserve, const struct kcds_lf_list_ops *ops)
+				int reserve, const struct kcds_ht_cell_ops *ops)
 {
 	ctx->nodes_max = cells;
 #if KCDS_HT_HAS_RECOVERY
@@ -597,7 +597,7 @@ static int ht_test_create_table(struct kcds_ht_test_ctx *ctx, u64 size, int cell
 }
 
 int kcds_ht_test_create_table_ops(struct kcds_ht_test_ctx *ctx, u64 size, int cells,
-				 const struct kcds_lf_list_ops *ops)
+				 const struct kcds_ht_cell_ops *ops)
 {
 	return ht_test_create_table(ctx, size, cells, 0, ops);
 }
@@ -723,10 +723,10 @@ void kcds_ht_test_exit(struct kunit *test)
 	 * same way as a job.
 	 */
 	deadline = jiffies + msecs_to_jiffies(KCDS_HT_TEST_WAIT_MS);
-	while (ctx->ht && ht_kunit_reclaim_requests_pending(ctx->ht) &&
+	while (ctx->ht && kcds_ht_kunit_reclaim_requests_pending(ctx->ht) &&
 	       time_before(jiffies, deadline))
 		usleep_range(1000, 2000);
-	KUNIT_EXPECT_FALSE_MSG(test, ctx->ht && ht_kunit_reclaim_requests_pending(ctx->ht),
+	KUNIT_EXPECT_FALSE_MSG(test, ctx->ht && kcds_ht_kunit_reclaim_requests_pending(ctx->ht),
 			       "a reclaim request is stuck: waiting for it without a bound");
 
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->released_held), 0);

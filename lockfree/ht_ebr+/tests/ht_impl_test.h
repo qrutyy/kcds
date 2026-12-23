@@ -13,7 +13,7 @@
 #define KCDS_HT_IDLE_BUFFERS		0
 
 /* a participant stalled in its region holds back every cell retired from then on */
-#define kcds_ht_test_stall_hook		ht_kunit_cell_reached
+#define kcds_ht_test_stall_hook		kcds_ht_kunit_cell_reached
 
 /* the epoch moves once per KCDS_EBR_ADVANCE_FREQ operations, and cells wait two */
 #define KCDS_HT_TEST_QUIET_RECLAIM_OPS		(4 * KCDS_EBR_ADVANCE_FREQ)

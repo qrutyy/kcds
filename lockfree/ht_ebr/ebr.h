@@ -91,11 +91,11 @@ struct kcds_ebr_state {
 
 	/* the table this state reclaims for */
 	struct kcds_ht *ht;
-	const struct kcds_lf_list_ops *ops;
+	const struct kcds_ht_cell_ops *ops;
 	void *ctx;
 };
 
-static inline struct kcds_lf_list *ht_bucket(const struct kcds_ht *ht, u64 key)
+static inline struct kcds_ht_bucket *ht_bucket(const struct kcds_ht *ht, u64 key)
 {
 	return &ht->buckets[hash_64(key, ht->bucket_bits)];
 }
@@ -107,46 +107,46 @@ static inline bool ebr_table_filling(const struct kcds_ht *ht)
 }
 
 /* ebr.c: common to both back-ends */
-void ebr_enter(struct kcds_ebr_state *ebr, int tid);
-void ebr_exit(struct kcds_ebr_state *ebr, int tid);
-bool ebr_all_observed(struct kcds_ebr_state *ebr, u64 e);
-struct kcds_ebr_state *ebr_alloc(struct kcds_ht *ht);
-void ebr_destroy(struct kcds_ebr_state *ebr);
-int ebr_tid(const struct kcds_ht *ht);
-u64 ebr_epoch(const struct kcds_ebr_state *ebr);
-size_t ebr_mem_usage(const struct kcds_ebr_state *ebr);
+void kcds_ebr_enter(struct kcds_ebr_state *ebr, int tid);
+void kcds_ebr_exit(struct kcds_ebr_state *ebr, int tid);
+bool kcds_ebr_all_observed(struct kcds_ebr_state *ebr, u64 e);
+struct kcds_ebr_state *kcds_ebr_alloc(struct kcds_ht *ht);
+void kcds_ebr_destroy(struct kcds_ebr_state *ebr);
+int kcds_ebr_tid(const struct kcds_ht *ht);
+u64 kcds_ebr_epoch(const struct kcds_ebr_state *ebr);
+size_t kcds_ebr_mem_usage(const struct kcds_ebr_state *ebr);
 
 /*
  * The back-end: exactly one of ebr_local.c and ebr_global.c is built in.
  *
- * ebr_limbo_alloc()/ebr_limbo_destroy() make and unmake ebr->limbo; destroy
+ * kcds_ebr_limbo_alloc()/kcds_ebr_limbo_destroy() make and unmake ebr->limbo; destroy
  * gives every cell still in limbo back, and may wait for work that the
  * back-end has queued on the workers of participants.
  *
- * ebr_retire_span() is called inside the critical region of |tid|, right
- * after its CAS unlinked the cells. ebr_op_end() leaves that region and
+ * kcds_ebr_retire_span() is called inside the critical region of |tid|, right
+ * after its CAS unlinked the cells. kcds_ebr_op_end() leaves that region and
  * reclaims what the back-end lets |tid| reclaim; it returns how many cells
- * it gave back. ebr_request_reclaim() follows an operation that found no
+ * it gave back. kcds_ebr_request_reclaim() follows an operation that found no
  * cell, outside of any critical region of |tid|.
  */
-int ebr_limbo_alloc(struct kcds_ebr_state *ebr);
-void ebr_limbo_destroy(struct kcds_ebr_state *ebr);
-void ebr_retire_span(struct kcds_ebr_state *ebr, int tid,
-		     struct kcds_lf_list_node *first, struct kcds_lf_list_node *last);
-u32 ebr_op_end(struct kcds_ht *ht, int tid, bool no_cell);
-void ebr_request_reclaim(struct kcds_ebr_state *ebr, int my_tid);
-size_t ebr_limbo_mem_usage(const struct kcds_ebr_state *ebr);
+int kcds_ebr_limbo_alloc(struct kcds_ebr_state *ebr);
+void kcds_ebr_limbo_destroy(struct kcds_ebr_state *ebr);
+void kcds_ebr_retire_span(struct kcds_ebr_state *ebr, int tid,
+		     struct kcds_ht_cell *first, struct kcds_ht_cell *last);
+u32 kcds_ebr_op_end(struct kcds_ht *ht, int tid, bool no_cell);
+void kcds_ebr_request_reclaim(struct kcds_ebr_state *ebr, int my_tid);
+size_t kcds_ebr_limbo_mem_usage(const struct kcds_ebr_state *ebr);
 
 /* Gives back every cell of a chain linked through removed_link. */
-u32 ebr_chain_free(struct kcds_ebr_state *ebr, struct kcds_lf_list_node *node);
+u32 kcds_ebr_chain_free(struct kcds_ebr_state *ebr, struct kcds_ht_cell *node);
 
 /* a walk has stepped onto |cell|; a successful scan of epoch |e| */
 #if IS_ENABLED(CONFIG_KUNIT)
-void ht_kunit_cell_reached(struct kcds_lf_list_node *cell);
-void ht_ebr_scanned(struct kcds_ebr_state *ebr, u64 e);
+void kcds_ht_kunit_cell_reached(struct kcds_ht_cell *cell);
+void kcds_ht_ebr_scanned(struct kcds_ebr_state *ebr, u64 e);
 #else
-static inline void ht_kunit_cell_reached(struct kcds_lf_list_node *cell) { }
-static inline void ht_ebr_scanned(struct kcds_ebr_state *ebr, u64 e) { }
+static inline void kcds_ht_kunit_cell_reached(struct kcds_ht_cell *cell) { }
+static inline void kcds_ht_ebr_scanned(struct kcds_ebr_state *ebr, u64 e) { }
 #endif
 
 #endif /* _KCDS_EBR_H */

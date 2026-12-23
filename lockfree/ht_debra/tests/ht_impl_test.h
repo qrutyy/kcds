@@ -24,7 +24,7 @@
 #define KCDS_HT_TEST_POOL_PER_JOB	2048
 
 /* a participant stalled in its region holds back every cell retired from then on */
-#define kcds_ht_test_stall_hook		ht_kunit_cell_reached
+#define kcds_ht_test_stall_hook		kcds_ht_kunit_cell_reached
 
 /*
  * The epoch moves once every max(nr_threads, KCDS_INCR_THRESHOLD) checks, and a

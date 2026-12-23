@@ -72,7 +72,7 @@
 #define KCDS_DTA_IDLE_BIT	2ULL
 #define KCDS_DTA_FLAGS_MASK	(KCDS_DTA_IDLE_BIT | KCDS_DTA_STUCK_BIT)
 
-#define kcds_dta_af_ptr(af)	((struct kcds_lf_list_node *)((af) & ~KCDS_DTA_FLAGS_MASK))
+#define kcds_dta_af_ptr(af)	((struct kcds_ht_cell *)((af) & ~KCDS_DTA_FLAGS_MASK))
 #define kcds_dta_af_is_idle(af)	(!!((af) & KCDS_DTA_IDLE_BIT))
 #define kcds_dta_af_is_stuck(af)	(!!((af) & KCDS_DTA_STUCK_BIT))
 #define kcds_dta_af_is_suspected(af)	(!kcds_dta_af_is_idle(af) && kcds_dta_af_is_stuck(af))
@@ -82,12 +82,12 @@
 		    | ((stuck) ? KCDS_DTA_STUCK_BIT : 0ULL))
 
 /*
- * Tags in kcds_lf_list_node::next: 0x1 marks the cell deleted (Harris), 0x2
+ * Tags in kcds_ht_cell::next: 0x1 marks the cell deleted (Harris), 0x2
  * marks it frozen ([DtA] 4.2). Both must be stripped before dereferencing.
  */
-#define kcds_ht_freeze_node(x)	((struct kcds_lf_list_node *)((uintptr_t)(x) | 0x2UL))
+#define kcds_ht_freeze_node(x)	((struct kcds_ht_cell *)((uintptr_t)(x) | 0x2UL))
 #define kcds_ht_is_frozen(x)	(!!((uintptr_t)(x) & 0x2UL))
-#define kcds_ht_strip_all(x)	((struct kcds_lf_list_node *)((uintptr_t)(x) & ~0x3UL))
+#define kcds_ht_strip_all(x)	((struct kcds_ht_cell *)((uintptr_t)(x) & ~0x3UL))
 
 #define KCDS_DTA_REC_ALIGN 64
 
@@ -121,15 +121,15 @@ static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
  * being rescanned on every pass, and rejoin the queue once no thread is.
  */
 struct kcds_dta_local_rec {
-	struct kcds_lf_list_node *retire_head, *retire_tail;
-	struct kcds_lf_list_node *frozen_head, *frozen_tail;
+	struct kcds_ht_cell *retire_head, *retire_tail;
+	struct kcds_ht_cell *frozen_head, *frozen_tail;
 	u32 retire_cnt;
 	u32 frozen_cnt;
 	u64 min_timestamp;
 	unsigned long min_timestamp_at;
 	u32 min_timestamp_tid;
 	u32 min_timestamp_cnt;
-	/* where dta_help_recovery() looks for a suspected participant first */
+	/* where kcds_dta_help_recovery() looks for a suspected participant first */
 	u32 help_next;
 	/* |reclaim_ctx| is queued on this participant's worker */
 	atomic_t reclaim_queued;
@@ -176,29 +176,29 @@ struct kcds_dta_state {
 	/* the table this state reclaims for: its buckets and its entry count */
 	struct kcds_ht *ht;
 	/* the table's tail sentinel, compared against on every step of a walk */
-	struct kcds_lf_list_node *tail;
-	const struct kcds_lf_list_ops *ops;
+	struct kcds_ht_cell *tail;
+	const struct kcds_ht_cell_ops *ops;
 	void *ctx;
 };
 
-static inline struct kcds_lf_list *ht_bucket(const struct kcds_ht *ht, u64 key)
+static inline struct kcds_ht_bucket *ht_bucket(const struct kcds_ht *ht, u64 key)
 {
 	return &ht->buckets[hash_64(key, ht->bucket_bits)];
 }
 
 /* dta.c */
-u64 dta_calc_max_ts(const struct kcds_dta_state *dta);
-void dta_begin_op(struct kcds_dta_state *dta, int tid, struct kcds_lf_list_node *anchor);
-bool dta_set_anchor(struct kcds_dta_state *dta, int tid, struct kcds_lf_list_node *new_anchor);
-void dta_retire_span(struct kcds_dta_state *dta, int tid,
-		     struct kcds_lf_list_node *first, struct kcds_lf_list_node *last);
-void dta_help_recovery(struct kcds_dta_state *dta, int my_tid);
-void dta_request_reclaim(struct kcds_dta_state *dta, int my_tid);
-struct kcds_dta_state *dta_alloc(struct kcds_ht *ht);
-void dta_free(struct kcds_dta_state *dta, bool own_request);
-int ht_tid(const struct kcds_ht *ht);
-u32 ht_op_end(struct kcds_ht *ht, int tid, bool no_cell);
+u64 kcds_dta_calc_max_ts(const struct kcds_dta_state *dta);
+void kcds_dta_begin_op(struct kcds_dta_state *dta, int tid, struct kcds_ht_cell *anchor);
+bool kcds_dta_set_anchor(struct kcds_dta_state *dta, int tid, struct kcds_ht_cell *new_anchor);
+void kcds_dta_retire_span(struct kcds_dta_state *dta, int tid,
+		     struct kcds_ht_cell *first, struct kcds_ht_cell *last);
+void kcds_dta_help_recovery(struct kcds_dta_state *dta, int my_tid);
+void kcds_dta_request_reclaim(struct kcds_dta_state *dta, int my_tid);
+struct kcds_dta_state *kcds_dta_alloc(struct kcds_ht *ht);
+void kcds_dta_free(struct kcds_dta_state *dta, bool own_request);
+int kcds_ht_tid(const struct kcds_ht *ht);
+u32 kcds_ht_op_end(struct kcds_ht *ht, int tid, bool no_cell);
 /* both: a walk has stepped onto |cell| */
-void ht_cell_reached(struct kcds_lf_list_node *cell);
+void kcds_ht_cell_reached(struct kcds_ht_cell *cell);
 
 #endif /* _KCDS_DTA_H */

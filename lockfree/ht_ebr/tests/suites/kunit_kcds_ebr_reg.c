@@ -48,7 +48,7 @@
 #endif
 
 struct ebr_test_cell {
-	struct kcds_lf_list_node node;
+	struct kcds_ht_cell node;
 	struct list_head qlink;
 	bool freed;
 };
@@ -103,12 +103,12 @@ struct ebr_test_job {
 
 static struct ebr_test_ctx *g_ebr_test_ctx;
 
-static struct ebr_test_cell *ebr_test_cell_of(struct kcds_lf_list_node *node)
+static struct ebr_test_cell *ebr_test_cell_of(struct kcds_ht_cell *node)
 {
 	return container_of(node, struct ebr_test_cell, node);
 }
 
-static struct kcds_lf_list_node *ebr_test_node_alloc(u64 key, void *priv)
+static struct kcds_ht_cell *ebr_test_node_alloc(u64 key, void *priv)
 {
 	struct ebr_test_ctx *ctx = priv;
 	struct ebr_test_cell *cell;
@@ -132,7 +132,7 @@ static struct kcds_lf_list_node *ebr_test_node_alloc(u64 key, void *priv)
 	return &cell->node;
 }
 
-static void ebr_test_node_dealloc(struct kcds_lf_list_node *node, void *priv)
+static void ebr_test_node_dealloc(struct kcds_ht_cell *node, void *priv)
 {
 	struct ebr_test_ctx *ctx = priv;
 	struct ebr_test_cell *cell = ebr_test_cell_of(node);
@@ -156,12 +156,12 @@ static void ebr_test_node_dealloc(struct kcds_lf_list_node *node, void *priv)
 	atomic_inc(&ctx->nodes_freed);
 }
 
-static const struct kcds_lf_list_ops g_ebr_test_ops = {
+static const struct kcds_ht_cell_ops g_ebr_test_ops = {
 	.node_alloc = ebr_test_node_alloc,
 	.node_dealloc = ebr_test_node_dealloc,
 };
 
-static void ebr_test_cell_check(struct kcds_lf_list_node *node)
+static void ebr_test_cell_check(struct kcds_ht_cell *node)
 {
 	struct ebr_test_ctx *ctx = READ_ONCE(g_ebr_test_ctx);
 	struct ebr_test_cell *cell = ebr_test_cell_of(node);
@@ -397,9 +397,9 @@ static void KCDS_KTEST(ebr_reclaim_alone)(struct kunit *test)
 
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), EBR_TEST_KEYS);
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), 0);
-	KUNIT_EXPECT_EQ(test, ht_ebr_limbo_total(ctx->ht), 0);
+	KUNIT_EXPECT_EQ(test, kcds_ht_ebr_limbo_total(ctx->ht), 0);
 	KUNIT_EXPECT_GE(test, kcds_ht_epoch(ctx->ht), epoch + 2);
-	KUNIT_EXPECT_FALSE(test, ht_ebr_is_active(ctx->ht, tid));
+	KUNIT_EXPECT_FALSE(test, kcds_ht_ebr_is_active(ctx->ht, tid));
 }
 
 /*
@@ -423,7 +423,7 @@ static void KCDS_KTEST(ebr_stalled_reader)(struct kunit *test)
 	atomic_set(&ctx->park_armed, 1);
 	reader = ebr_test_job_start(ctx, 0, ebr_test_find_fn, park_key, 1);
 	ebr_test_wait_for(ctx, &ctx->parked);
-	KUNIT_EXPECT_TRUE(test, ht_ebr_is_active(ctx->ht, ebr_test_tid(ctx, 0)));
+	KUNIT_EXPECT_TRUE(test, kcds_ht_ebr_is_active(ctx->ht, ebr_test_tid(ctx, 0)));
 	epoch = kcds_ht_epoch(ctx->ht);
 
 	/* the cell under the reader goes too */
@@ -465,7 +465,7 @@ static void KCDS_KTEST(ebr_idle_participant_garbage)(struct kunit *test)
 
 	ebr_test_run(ctx, 0, ebr_test_insert_fn, 1, cnt);
 	KUNIT_ASSERT_EQ(test, ebr_test_run(ctx, 0, ebr_test_remove_fn, 1, cnt), cnt);
-	KUNIT_ASSERT_EQ(test, ht_ebr_limbo_total(ctx->ht), cnt);
+	KUNIT_ASSERT_EQ(test, kcds_ht_ebr_limbo_total(ctx->ht), cnt);
 	epoch = kcds_ht_epoch(ctx->ht);
 
 	ebr_test_run(ctx, 1, ebr_test_idle_fn, cnt + 1, 4 * KCDS_EBR_ADVANCE_FREQ);
@@ -473,12 +473,12 @@ static void KCDS_KTEST(ebr_idle_participant_garbage)(struct kunit *test)
 
 	if (EBR_TEST_SHARED_LIMBO) {
 		KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), cnt);
-		KUNIT_EXPECT_EQ(test, ht_ebr_limbo_total(ctx->ht), 0);
+		KUNIT_EXPECT_EQ(test, kcds_ht_ebr_limbo_total(ctx->ht), 0);
 	} else {
 		KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), 0);
-		KUNIT_EXPECT_EQ(test, ht_ebr_limbo_total(ctx->ht), cnt);
+		KUNIT_EXPECT_EQ(test, kcds_ht_ebr_limbo_total(ctx->ht), cnt);
 	}
-	KUNIT_EXPECT_FALSE(test, ht_kunit_reclaim_requests_pending(ctx->ht));
+	KUNIT_EXPECT_FALSE(test, kcds_ht_kunit_reclaim_requests_pending(ctx->ht));
 }
 
 /*
@@ -503,7 +503,7 @@ static void KCDS_KTEST(ebr_out_of_cells)(struct kunit *test)
 
 	ebr_test_run(ctx, 0, ebr_test_insert_fn, 1, cnt);
 	KUNIT_EXPECT_EQ(test, ebr_test_run(ctx, 0, ebr_test_remove_fn, 1, cnt), cnt);
-	KUNIT_ASSERT_EQ(test, ht_ebr_limbo_total(ctx->ht), cnt);
+	KUNIT_ASSERT_EQ(test, kcds_ht_ebr_limbo_total(ctx->ht), cnt);
 	KUNIT_ASSERT_EQ(test, atomic_read(&ctx->nodes_live), cnt);
 
 	got = ebr_test_run(ctx, 1, ebr_test_insert_fn, cnt + 1, 1);
@@ -511,16 +511,16 @@ static void KCDS_KTEST(ebr_out_of_cells)(struct kunit *test)
 	if (EBR_TEST_SHARED_LIMBO) {
 		KUNIT_EXPECT_EQ(test, got, 1);
 		KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), cnt);
-		KUNIT_EXPECT_FALSE(test, ht_kunit_reclaim_requests_pending(ctx->ht));
+		KUNIT_EXPECT_FALSE(test, kcds_ht_kunit_reclaim_requests_pending(ctx->ht));
 	} else {
 		KUNIT_EXPECT_EQ(test, got, 0);
 
 		deadline = jiffies + msecs_to_jiffies(EBR_TEST_WAIT_MS);
-		while ((ht_kunit_reclaim_requests_pending(ctx->ht) || ht_ebr_limbo_total(ctx->ht)) &&
+		while ((kcds_ht_kunit_reclaim_requests_pending(ctx->ht) || kcds_ht_ebr_limbo_total(ctx->ht)) &&
 		       time_before(jiffies, deadline))
 			usleep_range(1000, 2000);
 
-		KUNIT_EXPECT_EQ(test, ht_ebr_limbo_total(ctx->ht), 0);
+		KUNIT_EXPECT_EQ(test, kcds_ht_ebr_limbo_total(ctx->ht), 0);
 		KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), 0);
 		KUNIT_EXPECT_EQ(test, ebr_test_run(ctx, 1, ebr_test_insert_fn, cnt + 1, 1), 1);
 	}
@@ -680,7 +680,7 @@ static void ebr_test_exit(struct kunit *test)
 
 	/* the table goes while the workers still run its reclaim requests */
 	deadline = jiffies + msecs_to_jiffies(EBR_TEST_WAIT_MS);
-	while (ctx->ht && ht_kunit_reclaim_requests_pending(ctx->ht) &&
+	while (ctx->ht && kcds_ht_kunit_reclaim_requests_pending(ctx->ht) &&
 	       time_before(jiffies, deadline))
 		usleep_range(1000, 2000);
 	kcds_ht_free(ctx->ht);

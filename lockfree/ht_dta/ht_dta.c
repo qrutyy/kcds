@@ -12,30 +12,30 @@
 
 
 /* one cell for every entry of the table: a byte here is a byte per entry */
-static_assert(sizeof(struct kcds_lf_list_node) == 48);
+static_assert(sizeof(struct kcds_ht_cell) == 48);
 /* and one bucket for every KCDS_HT_DEF_BUCKET_LOAD_FACTOR of them */
-static_assert(sizeof(struct kcds_lf_list) == sizeof(struct kcds_lf_list_node));
+static_assert(sizeof(struct kcds_ht_bucket) == sizeof(struct kcds_ht_cell));
 
 /* A traversal holds a mid-list anchor; KUnit stalls a participant here. */
-VISIBLE_IF_KUNIT void ht_kunit_anchor_dropped(struct kcds_lf_list_node *anchor)
+VISIBLE_IF_KUNIT void kcds_ht_kunit_anchor_dropped(struct kcds_ht_cell *anchor)
 {
-	KUNIT_STATIC_STUB_REDIRECT(ht_kunit_anchor_dropped, anchor);
+	KUNIT_STATIC_STUB_REDIRECT(kcds_ht_kunit_anchor_dropped, anchor);
 }
 
 /* An insertion is about to link its cell; KUnit stalls it here. */
-VISIBLE_IF_KUNIT void ht_kunit_cell_linking(struct kcds_lf_list_node *cell)
+VISIBLE_IF_KUNIT void kcds_ht_kunit_cell_linking(struct kcds_ht_cell *cell)
 {
-	KUNIT_STATIC_STUB_REDIRECT(ht_kunit_cell_linking, cell);
+	KUNIT_STATIC_STUB_REDIRECT(kcds_ht_kunit_cell_linking, cell);
 }
 
 /*
  * Cells still linked were never retired, whatever their tags, so every cell
- * reachable from the head is freed here; retired ones are freed by dta_free().
+ * reachable from the head is freed here; retired ones are freed by kcds_dta_free().
  */
-static void lf_list_free(struct kcds_ht *ht, struct kcds_lf_list *list)
+static void lf_list_free(struct kcds_ht *ht, struct kcds_ht_bucket *list)
 {
-	struct kcds_lf_list_node *node;
-	struct kcds_lf_list_node *next;
+	struct kcds_ht_cell *node;
+	struct kcds_ht_cell *next;
 
 	for (node = kcds_ht_strip_all(list->head.next); node != &ht->tail; node = next) {
 		next = kcds_ht_strip_all(node->next);
@@ -49,16 +49,16 @@ static void lf_list_free(struct kcds_ht *ht, struct kcds_lf_list *list)
  * physically unlinking the deleted cells between them. The unlinking thread
  * retires the cells it bypassed.
  */
-static struct kcds_lf_list_node *lf_list_lookup(struct kcds_lf_list *list, u64 key,
-					       struct kcds_lf_list_node **left_out,
+static struct kcds_ht_cell *lf_list_lookup(struct kcds_ht_bucket *list, u64 key,
+					       struct kcds_ht_cell **left_out,
 					       struct kcds_dta_state *dta, int tid)
 {
-	struct kcds_lf_list_node *tail = dta->tail;
+	struct kcds_ht_cell *tail = dta->tail;
 	u32 retry_count = 0;
-	struct kcds_lf_list_node *left_next_snap;
-	struct kcds_lf_list_node *t_next;
-	struct kcds_lf_list_node *right;
-	struct kcds_lf_list_node *t;
+	struct kcds_ht_cell *left_next_snap;
+	struct kcds_ht_cell *t_next;
+	struct kcds_ht_cell *right;
+	struct kcds_ht_cell *t;
 	u32 nodes_after_anchor;
 
 	if (kcds_ht_key_is_reserved(key))
@@ -69,8 +69,8 @@ retry:
 		return NULL;
 
 	/* the restart point is the only place a recovered thread may resume */
-	if (!dta_set_anchor(dta, tid, &list->head)) {
-		dta_help_recovery(dta, tid);
+	if (!kcds_dta_set_anchor(dta, tid, &list->head)) {
+		kcds_dta_help_recovery(dta, tid);
 		goto retry;
 	}
 
@@ -87,18 +87,18 @@ retry:
 			left_next_snap = t_next;
 
 			if (++nodes_after_anchor % KCDS_DTA_ANCHOR_THRESHOLD == 0) {
-				if (!dta_set_anchor(dta, tid, t)) {
-					dta_help_recovery(dta, tid);
+				if (!kcds_dta_set_anchor(dta, tid, t)) {
+					kcds_dta_help_recovery(dta, tid);
 					goto retry;
 				}
-				ht_kunit_anchor_dropped(t);
+				kcds_ht_kunit_anchor_dropped(t);
 			}
 		}
 
 		t = kcds_ht_strip_all(t_next);
 		if (t == tail)
 			break;
-		ht_kunit_cell_reached(t);
+		kcds_ht_kunit_cell_reached(t);
 		t_next = READ_ONCE(t->next);
 	}
 
@@ -112,12 +112,12 @@ retry:
 
 	/* a frozen predecessor must not be updated: help the recovery first */
 	if (kcds_ht_is_frozen(left_next_snap)) {
-		dta_help_recovery(dta, tid);
+		kcds_dta_help_recovery(dta, tid);
 		goto retry;
 	}
 
 	if (kcds_ht_lcas(&(*left_out)->next, left_next_snap, right) == left_next_snap)
-		dta_retire_span(dta, tid, left_next_snap, right);
+		kcds_dta_retire_span(dta, tid, left_next_snap, right);
 
 	goto retry;
 }
@@ -127,7 +127,7 @@ retry:
  * the last put drops the count to zero before the key is removed, so a zero
  * count means the value is being torn down and must not be resurrected.
  */
-static bool lf_node_ref_get(struct kcds_dta_state *dta, struct kcds_lf_list_node *node)
+static bool lf_node_ref_get(struct kcds_dta_state *dta, struct kcds_ht_cell *node)
 {
 	if (!dta->ops->value_get)
 		return true;
@@ -140,8 +140,8 @@ static bool lf_node_ref_get(struct kcds_dta_state *dta, struct kcds_lf_list_node
  * stood for and releases its reservation; the cell itself is unlinked and
  * retired by whichever traversal walks over it next.
  */
-static bool lf_node_mark_deleted(struct kcds_dta_state *dta, struct kcds_lf_list_node *node,
-				 struct kcds_lf_list_node *succ)
+static bool lf_node_mark_deleted(struct kcds_dta_state *dta, struct kcds_ht_cell *node,
+				 struct kcds_ht_cell *succ)
 {
 	if (kcds_ht_lcas(&node->next, succ, kcds_ht_mark_node(succ)) != succ)
 		return false;
@@ -157,7 +157,7 @@ static bool lf_node_mark_deleted(struct kcds_dta_state *dta, struct kcds_lf_list
  * cannot leave a key that can never be pinned and never be inserted again.
  */
 /* An entry stands only as long as its value has a reference left. */
-static bool lf_node_is_dead(struct kcds_dta_state *dta, struct kcds_lf_list_node *node)
+static bool lf_node_is_dead(struct kcds_dta_state *dta, struct kcds_ht_cell *node)
 {
 	if (!dta->ops->value_is_dead)
 		return false;
@@ -165,16 +165,16 @@ static bool lf_node_is_dead(struct kcds_dta_state *dta, struct kcds_lf_list_node
 	return dta->ops->value_is_dead(node, dta->ctx);
 }
 
-static void lf_node_drop_dead(struct kcds_lf_list_node *node, struct kcds_dta_state *dta, int tid)
+static void lf_node_drop_dead(struct kcds_ht_cell *node, struct kcds_dta_state *dta, int tid)
 {
-	struct kcds_lf_list_node *succ = READ_ONCE(node->next);
+	struct kcds_ht_cell *succ = READ_ONCE(node->next);
 
 	if (kcds_ht_has_mark(succ))
 		return;
 
 	/* frozen cells cannot be marked deleted ([DtA] Lemma 4.3) */
 	if (kcds_ht_is_frozen(succ)) {
-		dta_help_recovery(dta, tid);
+		kcds_dta_help_recovery(dta, tid);
 		return;
 	}
 
@@ -187,7 +187,7 @@ static void lf_node_drop_dead(struct kcds_lf_list_node *node, struct kcds_dta_st
  * it to, and nobody else has seen it. node_dealloc() releases no reference, so
  * the table drops that one itself before giving the cell back.
  */
-static void lf_node_discard_new(struct kcds_dta_state *dta, struct kcds_lf_list_node *node)
+static void lf_node_discard_new(struct kcds_dta_state *dta, struct kcds_ht_cell *node)
 {
 	if (dta->ops->value_put_new)
 		dta->ops->value_put_new(node, dta->ctx);
@@ -204,15 +204,15 @@ static void lf_node_discard_new(struct kcds_dta_state *dta, struct kcds_lf_list_
  *
  * |no_cell| reports a call that node_alloc() turned away.
  */
-static void *lf_list_insert_or_inc(struct kcds_lf_list *list, u64 key, bool *is_new,
+static void *lf_list_insert_or_inc(struct kcds_ht_bucket *list, u64 key, bool *is_new,
 				   bool *no_cell, struct kcds_dta_state *dta, int tid)
 {
-	struct kcds_lf_list_node *new_node = NULL;
+	struct kcds_ht_cell *new_node = NULL;
 	struct kcds_ht *ht = dta->ht;
 	void *value = NULL;
 	u32 retry_cnt = 0;
-	struct kcds_lf_list_node *right;
-	struct kcds_lf_list_node *left;
+	struct kcds_ht_cell *right;
+	struct kcds_ht_cell *left;
 
 	*is_new = false;
 	*no_cell = false;
@@ -265,9 +265,9 @@ static void *lf_list_insert_or_inc(struct kcds_lf_list *list, u64 key, bool *is_
 		 * traversal passed. Until it is stamped, it counts as new.
 		 */
 		new_node->insert_ts = U64_MAX;
-		ht_kunit_cell_linking(new_node);
+		kcds_ht_kunit_cell_linking(new_node);
 		if (kcds_ht_lcas(&left->next, right, new_node) == right) {
-			WRITE_ONCE(new_node->insert_ts, dta_calc_max_ts(dta) + 1);
+			WRITE_ONCE(new_node->insert_ts, kcds_dta_calc_max_ts(dta) + 1);
 			*is_new = true;
 			return new_node->value;
 		}
@@ -285,13 +285,13 @@ static void *lf_list_insert_or_inc(struct kcds_lf_list *list, u64 key, bool *is_
 	return value;
 }
 
-static struct kcds_lf_list_node *lf_list_insert(struct kcds_lf_list *list,
-					       struct kcds_lf_list_node *new_node, u64 key,
+static struct kcds_ht_cell *lf_list_insert(struct kcds_ht_bucket *list,
+					       struct kcds_ht_cell *new_node, u64 key,
 					       struct kcds_dta_state *dta, int tid)
 {
 	u32 retry_cnt = 0;
-	struct kcds_lf_list_node *right;
-	struct kcds_lf_list_node *left;
+	struct kcds_ht_cell *right;
+	struct kcds_ht_cell *left;
 
 	for (;;) {
 		if (++retry_cnt > KCDS_HT_MAX_LOOKUP_RETRIES)
@@ -306,9 +306,9 @@ static struct kcds_lf_list_node *lf_list_insert(struct kcds_lf_list *list,
 
 		new_node->next = right;
 		new_node->insert_ts = U64_MAX;
-		ht_kunit_cell_linking(new_node);
+		kcds_ht_kunit_cell_linking(new_node);
 		if (kcds_ht_lcas(&left->next, right, new_node) == right) {
-			WRITE_ONCE(new_node->insert_ts, dta_calc_max_ts(dta) + 1);
+			WRITE_ONCE(new_node->insert_ts, kcds_dta_calc_max_ts(dta) + 1);
 			return new_node;
 		}
 	}
@@ -324,13 +324,13 @@ static struct kcds_lf_list_node *lf_list_insert(struct kcds_lf_list *list,
  * the key alone would then take the new, live entry out of the table. A zero
  * count never rises again, so the check cannot be overtaken.
  */
-static bool lf_list_remove(struct kcds_lf_list *list, u64 key,
+static bool lf_list_remove(struct kcds_ht_bucket *list, u64 key,
 			   struct kcds_dta_state *dta, int tid)
 {
 	u32 retry_cnt = 0;
-	struct kcds_lf_list_node *right_succ;
-	struct kcds_lf_list_node *right;
-	struct kcds_lf_list_node *left;
+	struct kcds_ht_cell *right_succ;
+	struct kcds_ht_cell *right;
+	struct kcds_ht_cell *left;
 
 	for (;;) {
 		if (++retry_cnt > KCDS_HT_MAX_LOOKUP_RETRIES)
@@ -350,7 +350,7 @@ static bool lf_list_remove(struct kcds_lf_list *list, u64 key,
 
 		/* frozen cells cannot be marked deleted ([DtA] Lemma 4.3) */
 		if (kcds_ht_is_frozen(right_succ)) {
-			dta_help_recovery(dta, tid);
+			kcds_dta_help_recovery(dta, tid);
 			continue;
 		}
 
@@ -396,7 +396,7 @@ static int hash_ll_init(struct kcds_ht *ht)
 	return 0;
 }
 
-struct kcds_ht *kcds_ht_alloc_and_init(u64 size, void *ctx, const struct kcds_lf_list_ops *ops)
+struct kcds_ht *kcds_ht_alloc_and_init(u64 size, void *ctx, const struct kcds_ht_cell_ops *ops)
 {
 	struct kcds_ht *ht;
 	int rc;
@@ -417,7 +417,7 @@ struct kcds_ht *kcds_ht_alloc_and_init(u64 size, void *ctx, const struct kcds_lf
 	ht->ops = ops;
 	kcds_ht_bucket_cnt_set(ht, size, KCDS_HT_DEF_BUCKET_LOAD_FACTOR);
 
-	ht->dta = dta_alloc(ht);
+	ht->dta = kcds_dta_alloc(ht);
 	if (!ht->dta) {
 		rc = -ENOMEM;
 		goto err_free_ht;
@@ -430,7 +430,7 @@ struct kcds_ht *kcds_ht_alloc_and_init(u64 size, void *ctx, const struct kcds_lf
 	return ht;
 
 err_free_dta:
-	dta_free(ht->dta, false);
+	kcds_dta_free(ht->dta, false);
 err_free_ht:
 	kfree(ht);
 	return ERR_PTR(rc);
@@ -470,7 +470,7 @@ void kcds_ht_free(struct kcds_ht *ht)
 	while (atomic_read(&ht->dta->reclaim_pending) > own_request)
 		cond_resched();
 
-	dta_free(ht->dta, own_request);
+	kcds_dta_free(ht->dta, own_request);
 
 	for (i = 0; i < ht->bucket_cnt; i++)
 		lf_list_free(ht, &ht->buckets[i]);
@@ -485,13 +485,13 @@ static void *ht_insert_or_inc_ref(struct kcds_ht *ht, u64 key, bool *is_new, boo
 {
 	void *value;
 
-	dta_begin_op(ht->dta, tid, &ht_bucket(ht, key)->head);
+	kcds_dta_begin_op(ht->dta, tid, &ht_bucket(ht, key)->head);
 
 	/* a full table still pins the keys it already holds */
 	value = lf_list_insert_or_inc(ht_bucket(ht, key), key, is_new, no_cell, ht->dta, tid);
 
 	/* the cells this very operation may be missing can come back only here */
-	*freed = ht_op_end(ht, tid, *no_cell);
+	*freed = kcds_ht_op_end(ht, tid, *no_cell);
 
 	return value;
 }
@@ -508,7 +508,7 @@ void *kcds_ht_insert_or_inc_ref(struct kcds_ht *ht, u64 key, bool *is_new)
 	if (kcds_ht_key_is_reserved(key))
 		return NULL;
 
-	tid = ht_tid(ht);
+	tid = kcds_ht_tid(ht);
 	if (tid < 0)
 		return NULL;
 
@@ -526,28 +526,28 @@ void *kcds_ht_insert_or_inc_ref(struct kcds_ht *ht, u64 key, bool *is_new)
 	 * again: have them scan their buffers, for the insertions to come.
 	 */
 	if (!value && no_cell)
-		dta_request_reclaim(ht->dta, tid);
+		kcds_dta_request_reclaim(ht->dta, tid);
 
 	return value;
 }
 
-struct kcds_lf_list_node *kcds_ht_insert_node(struct kcds_ht *ht, u64 key,
-					    struct kcds_lf_list_node *node)
+struct kcds_ht_cell *kcds_ht_insert_node(struct kcds_ht *ht, u64 key,
+					    struct kcds_ht_cell *node)
 {
-	struct kcds_lf_list_node *cell;
+	struct kcds_ht_cell *cell;
 	int tid;
 
 	/* the list is sorted, and a recovery finds a cell's bucket, by node->key */
 	if (kcds_ht_key_is_reserved(key) || WARN_ON_ONCE(node->key != key))
 		return NULL;
 
-	tid = ht_tid(ht);
+	tid = kcds_ht_tid(ht);
 	if (tid < 0)
 		return NULL;
 
-	dta_begin_op(ht->dta, tid, &ht_bucket(ht, key)->head);
+	kcds_dta_begin_op(ht->dta, tid, &ht_bucket(ht, key)->head);
 	cell = lf_list_insert(ht_bucket(ht, key), node, key, ht->dta, tid);
-	ht_op_end(ht, tid, false);
+	kcds_ht_op_end(ht, tid, false);
 
 	/* restore path: the count rebuilt from metadata needs no reservation */
 	if (cell == node)
@@ -559,16 +559,16 @@ struct kcds_lf_list_node *kcds_ht_insert_node(struct kcds_ht *ht, u64 key,
 void *kcds_ht_find_value(struct kcds_ht *ht, u64 key)
 {
 	void *value = NULL;
-	struct kcds_lf_list_node *node;
-	struct kcds_lf_list_node *left;
-	struct kcds_lf_list *list;
+	struct kcds_ht_cell *node;
+	struct kcds_ht_cell *left;
+	struct kcds_ht_bucket *list;
 	int tid;
 
-	tid = ht_tid(ht);
+	tid = kcds_ht_tid(ht);
 	if (tid < 0)
 		return NULL;
 
-	dta_begin_op(ht->dta, tid, &ht_bucket(ht, key)->head);
+	kcds_dta_begin_op(ht->dta, tid, &ht_bucket(ht, key)->head);
 	list = ht_bucket(ht, key);
 	node = lf_list_lookup(list, key, &left, ht->dta, tid);
 	if (node && node->key == key) {
@@ -582,7 +582,7 @@ void *kcds_ht_find_value(struct kcds_ht *ht, u64 key)
 		else
 			value = node->value;
 	}
-	ht_op_end(ht, tid, false);
+	kcds_ht_op_end(ht, tid, false);
 
 	return value;
 }
@@ -595,13 +595,13 @@ bool kcds_ht_remove(struct kcds_ht *ht, u64 key)
 	if (kcds_ht_key_is_reserved(key))
 		return false;
 
-	tid = ht_tid(ht);
+	tid = kcds_ht_tid(ht);
 	if (tid < 0)
 		return false;
 
-	dta_begin_op(ht->dta, tid, &ht_bucket(ht, key)->head);
+	kcds_dta_begin_op(ht->dta, tid, &ht_bucket(ht, key)->head);
 	removed = lf_list_remove(ht_bucket(ht, key), key, ht->dta, tid);
-	ht_op_end(ht, tid, false);
+	kcds_ht_op_end(ht, tid, false);
 
 	return removed;
 }

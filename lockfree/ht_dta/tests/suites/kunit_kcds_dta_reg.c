@@ -31,8 +31,8 @@ static void KCDS_KTEST(ht_restore_links_callers_cell)(struct kunit *test)
 	struct kcds_ht_test_job *job = kcds_ht_test_job_new(test);
 	struct kcds_ht_test_ctx *ctx = test->priv;
 	struct kcds_ht_test_value *dup_value;
-	struct kcds_lf_list_node *node;
-	struct kcds_lf_list_node *dup;
+	struct kcds_ht_cell *node;
+	struct kcds_ht_cell *dup;
 
 	KUNIT_ASSERT_EQ(test, kcds_ht_test_create_table(ctx, 64, 64), 0);
 
@@ -78,7 +78,7 @@ static void KCDS_KTEST(ht_restore_links_callers_cell)(struct kunit *test)
  * Only the stalled job sees the stub; it parks once, right after dropping a
  * mid-list anchor.
  */
-static void ht_test_anchor_dropped_stub(struct kcds_lf_list_node *anchor)
+static void ht_test_anchor_dropped_stub(struct kcds_ht_cell *anchor)
 {
 	struct kunit *test = kunit_get_current_test();
 	struct kcds_ht_test_ctx *ctx;
@@ -204,13 +204,13 @@ static void KCDS_KTEST(ht_anchor_ends_with_the_op)(struct kunit *test)
 	tid = kcds_shard_wq_worker_id(kcds_ht_test_worker(ctx, 0, 0));
 
 	KUNIT_EXPECT_NOT_NULL(test, kcds_ht_test_find(ctx, keys[KCDS_HT_TEST_BUCKET_KEYS - 1]));
-	KUNIT_EXPECT_FALSE(test, ht_kunit_participant_holds_anchor(ctx->ht, tid));
+	KUNIT_EXPECT_FALSE(test, kcds_ht_kunit_participant_holds_anchor(ctx->ht, tid));
 
 	KUNIT_EXPECT_TRUE(test, kcds_ht_test_release_key(ctx, keys[KCDS_HT_TEST_BUCKET_KEYS - 1]));
-	KUNIT_EXPECT_FALSE(test, ht_kunit_participant_holds_anchor(ctx->ht, tid));
+	KUNIT_EXPECT_FALSE(test, kcds_ht_kunit_participant_holds_anchor(ctx->ht, tid));
 
 	KUNIT_EXPECT_NOT_NULL(test, kcds_ht_test_insert(ctx, keys[0], &is_new));
-	KUNIT_EXPECT_FALSE(test, ht_kunit_participant_holds_anchor(ctx->ht, tid));
+	KUNIT_EXPECT_FALSE(test, kcds_ht_kunit_participant_holds_anchor(ctx->ht, tid));
 }
 
 /*
@@ -252,7 +252,7 @@ static void ht_test_stalled_recovery(struct kunit *test, u64 size, int cells,
 	init_completion(&ctx->parked);
 	init_completion(&ctx->release);
 	atomic_set(&ctx->park_armed, 1);
-	kunit_activate_static_stub(test, ht_kunit_anchor_dropped, ht_test_anchor_dropped_stub);
+	kunit_activate_static_stub(test, kcds_ht_kunit_anchor_dropped, ht_test_anchor_dropped_stub);
 	stalled->key = keys[KCDS_HT_TEST_BUCKET_KEYS - 1];
 	stalled->stub_visible = true;
 	kcds_ht_test_job_start(ctx, stalled, 0, 1, kcds_ht_test_find_fn);
@@ -271,7 +271,7 @@ static void ht_test_stalled_recovery(struct kunit *test, u64 size, int cells,
 
 	complete(&ctx->release);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(stalled));
-	kunit_deactivate_static_stub(test, ht_kunit_anchor_dropped);
+	kunit_deactivate_static_stub(test, kcds_ht_kunit_anchor_dropped);
 
 	KUNIT_EXPECT_PTR_EQ(test, stalled->value, (void *)value);
 	for (n = 0; n < KCDS_HT_TEST_BUCKET_KEYS; n++) {
@@ -360,7 +360,7 @@ static void ht_test_reclaim_under_parked(struct kcds_ht_test_ctx *ctx,
 
 	complete(&ctx->release);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(stalled));
-	kunit_deactivate_static_stub(test, ht_kunit_cell_reached);
+	kunit_deactivate_static_stub(test, kcds_ht_kunit_cell_reached);
 	KUNIT_EXPECT_NOT_NULL(test, stalled->value);
 }
 
@@ -431,7 +431,7 @@ static void KCDS_KTEST(ht_recovery_ignores_cells_linked_behind)(struct kunit *te
 	init_completion(&ctx->link_parked);
 	init_completion(&ctx->link_release);
 	atomic_set(&ctx->link_armed, 1);
-	kunit_activate_static_stub(test, ht_kunit_cell_linking, kcds_ht_test_cell_linking_stub);
+	kunit_activate_static_stub(test, kcds_ht_kunit_cell_linking, kcds_ht_test_cell_linking_stub);
 	inserter->key = all[KCDS_HT_TEST_LATE_IDX];
 	inserter->stub_visible = true;
 	kcds_ht_test_job_start(ctx, inserter, 1, 0, kcds_ht_test_insert_fn);
@@ -447,7 +447,7 @@ static void KCDS_KTEST(ht_recovery_ignores_cells_linked_behind)(struct kunit *te
 				keys[KCDS_HT_TEST_BUCKET_KEYS - 1]);
 	complete(&ctx->link_release);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(inserter));
-	kunit_deactivate_static_stub(test, ht_kunit_cell_linking);
+	kunit_deactivate_static_stub(test, kcds_ht_kunit_cell_linking);
 	KUNIT_ASSERT_TRUE(test, inserter->result);
 
 	/* Assert */
@@ -521,7 +521,7 @@ static void KCDS_KTEST(ht_reclaim_reads_one_record_state)(struct kunit *test)
 	init_completion(&ctx->record_release);
 	ctx->record_tid = kcds_shard_wq_worker_id(kcds_ht_test_worker(ctx, 0, 1));
 	atomic_set(&ctx->record_armed, 1);
-	kunit_activate_static_stub(test, ht_kunit_record_flags_read,
+	kunit_activate_static_stub(test, kcds_ht_kunit_record_flags_read,
 				   ht_test_record_flags_read_stub);
 	reclaimer->key = keys[0];
 	reclaimer->stub_visible = true;
@@ -537,14 +537,14 @@ static void KCDS_KTEST(ht_reclaim_reads_one_record_state)(struct kunit *test)
 
 	complete(&ctx->record_release);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(reclaimer));
-	kunit_deactivate_static_stub(test, ht_kunit_record_flags_read);
+	kunit_deactivate_static_stub(test, kcds_ht_kunit_record_flags_read);
 
 	/* Assert: the cell the lookup stands on survived the reclamation */
 	KUNIT_EXPECT_FALSE(test, READ_ONCE(ctx->held_cell_freed));
 
 	complete(&ctx->release);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(stalled));
-	kunit_deactivate_static_stub(test, ht_kunit_cell_reached);
+	kunit_deactivate_static_stub(test, kcds_ht_kunit_cell_reached);
 	KUNIT_EXPECT_NOT_NULL(test, stalled->value);
 }
 
@@ -566,13 +566,13 @@ static void ht_test_begin_computed_stub(unsigned int tid)
 
 static bool ht_test_watched_suspected(struct kcds_ht_test_ctx *ctx)
 {
-	return ht_kunit_participant_is_suspected(ctx->ht, ctx->watch_tid);
+	return kcds_ht_kunit_participant_is_suspected(ctx->ht, ctx->watch_tid);
 }
 
 static bool ht_test_watched_gave_up(struct kcds_ht_test_ctx *ctx)
 {
-	return ht_kunit_participant_is_suspected(ctx->ht, ctx->watch_tid) &&
-	       ht_kunit_recovery_aborts(ctx->ht);
+	return kcds_ht_kunit_participant_is_suspected(ctx->ht, ctx->watch_tid) &&
+	       kcds_ht_kunit_recovery_aborts(ctx->ht);
 }
 
 static bool ht_test_two_recovered(struct kcds_ht_test_ctx *ctx)
@@ -622,8 +622,8 @@ static void KCDS_KTEST(ht_stale_begin_second_suspect)(struct kunit *test)
 	value = kcds_ht_test_find(ctx, keys[KCDS_HT_TEST_BUCKET_KEYS - 1]);
 	KUNIT_ASSERT_NOT_NULL(test, value);
 
-	kunit_activate_static_stub(test, ht_kunit_begin_computed, ht_test_begin_computed_stub);
-	kunit_activate_static_stub(test, ht_kunit_cell_reached, kcds_ht_test_cell_reached_stub);
+	kunit_activate_static_stub(test, kcds_ht_kunit_begin_computed, ht_test_begin_computed_stub);
+	kunit_activate_static_stub(test, kcds_ht_kunit_cell_reached, kcds_ht_test_cell_reached_stub);
 
 	/* Arrange: the older lookup computes its timestamp and stalls before publishing it */
 	ctx->begin_tid = kcds_shard_wq_worker_id(kcds_ht_test_worker(ctx, 0, 1));
@@ -665,7 +665,7 @@ static void KCDS_KTEST(ht_stale_begin_second_suspect)(struct kunit *test)
 	/* Act: it is the oldest now, is suspected in turn, and its recovery gives up */
 	ctx->watch_tid = ctx->begin_tid;
 	ht_test_churn_until(ctx, ht_test_watched_gave_up);
-	KUNIT_EXPECT_TRUE(test, ht_kunit_participant_is_suspected(ctx->ht, younger_tid));
+	KUNIT_EXPECT_TRUE(test, kcds_ht_kunit_participant_is_suspected(ctx->ht, younger_tid));
 	KUNIT_EXPECT_EQ(test, kcds_ht_recovery_cnt(ctx->ht), 0ULL);
 
 	/* node_copy() is served again, and neither lookup has resumed */
@@ -674,16 +674,16 @@ static void KCDS_KTEST(ht_stale_begin_second_suspect)(struct kunit *test)
 
 	/* Assert: both recovered while stalled, the one that gave up included */
 	kunit_info(test, "recoveries=%llu passes given up=%llu\n",
-		   kcds_ht_recovery_cnt(ctx->ht), ht_kunit_recovery_aborts(ctx->ht));
+		   kcds_ht_recovery_cnt(ctx->ht), kcds_ht_kunit_recovery_aborts(ctx->ht));
 	KUNIT_EXPECT_GE(test, kcds_ht_recovery_cnt(ctx->ht), 2ULL);
-	KUNIT_EXPECT_GT(test, ht_kunit_recovery_aborts(ctx->ht), 0ULL);
+	KUNIT_EXPECT_GT(test, kcds_ht_kunit_recovery_aborts(ctx->ht), 0ULL);
 
 	complete(&ctx->release2);
 	complete(&ctx->release);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(older));
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(younger));
-	kunit_deactivate_static_stub(test, ht_kunit_cell_reached);
-	kunit_deactivate_static_stub(test, ht_kunit_begin_computed);
+	kunit_deactivate_static_stub(test, kcds_ht_kunit_cell_reached);
+	kunit_deactivate_static_stub(test, kcds_ht_kunit_begin_computed);
 
 	/* both lookups end on the value they wanted, and every key keeps its own */
 	KUNIT_EXPECT_PTR_EQ(test, older->value, (void *)value);
@@ -740,7 +740,7 @@ static void KCDS_KTEST(ht_recovery_waits_for_cells)(struct kunit *test)
 	init_completion(&ctx->parked);
 	init_completion(&ctx->release);
 	atomic_set(&ctx->park_armed, 1);
-	kunit_activate_static_stub(test, ht_kunit_anchor_dropped, ht_test_anchor_dropped_stub);
+	kunit_activate_static_stub(test, kcds_ht_kunit_anchor_dropped, ht_test_anchor_dropped_stub);
 	stalled->key = keys[KCDS_HT_TEST_BUCKET_KEYS - 1];
 	stalled->stub_visible = true;
 	kcds_ht_test_job_start(ctx, stalled, 0, 1, kcds_ht_test_find_fn);
@@ -755,7 +755,7 @@ static void KCDS_KTEST(ht_recovery_waits_for_cells)(struct kunit *test)
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(churn));
 
 	/* suspected, and no recovery over: the range it froze is still frozen */
-	KUNIT_EXPECT_TRUE(test, ht_kunit_participant_is_suspected(ctx->ht, tid));
+	KUNIT_EXPECT_TRUE(test, kcds_ht_kunit_participant_is_suspected(ctx->ht, tid));
 	KUNIT_EXPECT_EQ(test, kcds_ht_recovery_cnt(ctx->ht), 0ULL);
 
 	/* hand node_copy() the cells it was missing */
@@ -768,7 +768,7 @@ static void KCDS_KTEST(ht_recovery_waits_for_cells)(struct kunit *test)
 
 	complete(&ctx->release);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(stalled));
-	kunit_deactivate_static_stub(test, ht_kunit_anchor_dropped);
+	kunit_deactivate_static_stub(test, kcds_ht_kunit_anchor_dropped);
 
 	/* the lookup that waited it out still ends on the value it wanted */
 	KUNIT_EXPECT_PTR_EQ(test, stalled->value, (void *)value);
@@ -1007,7 +1007,7 @@ static void ht_test_stalled_wide_range(struct kunit *test, int cells, int recove
 	init_completion(&ctx->parked);
 	init_completion(&ctx->release);
 	atomic_set(&ctx->park_armed, 1);
-	kunit_activate_static_stub(test, ht_kunit_anchor_dropped, ht_test_anchor_dropped_stub);
+	kunit_activate_static_stub(test, kcds_ht_kunit_anchor_dropped, ht_test_anchor_dropped_stub);
 	stalled->key = keys[KCDS_HT_TEST_WIDE_KEYS - 1];
 	stalled->stub_visible = true;
 	kcds_ht_test_job_start(ctx, stalled, 0, 1, kcds_ht_test_find_fn);
@@ -1034,7 +1034,7 @@ static void ht_test_stalled_wide_range(struct kunit *test, int cells, int recove
 
 	complete(&ctx->release);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(stalled));
-	kunit_deactivate_static_stub(test, ht_kunit_anchor_dropped);
+	kunit_deactivate_static_stub(test, kcds_ht_kunit_anchor_dropped);
 
 	/* the restarted lookup still ends on the value it was looking for */
 	KUNIT_EXPECT_PTR_EQ(test, stalled->value, (void *)value);
@@ -1125,7 +1125,7 @@ static void ht_test_recovery_walks(struct kunit *test, unsigned int fill)
 	init_completion(&ctx->parked);
 	init_completion(&ctx->release);
 	atomic_set(&ctx->park_armed, 1);
-	kunit_activate_static_stub(test, ht_kunit_anchor_dropped, ht_test_anchor_dropped_stub);
+	kunit_activate_static_stub(test, kcds_ht_kunit_anchor_dropped, ht_test_anchor_dropped_stub);
 	stalled->key = keys[total - 1];
 	stalled->stub_visible = true;
 	kcds_ht_test_job_start(ctx, stalled, 0, 1, kcds_ht_test_find_fn);
@@ -1139,11 +1139,11 @@ static void ht_test_recovery_walks(struct kunit *test, unsigned int fill)
 	kcds_ht_test_job_start(ctx, waiter, 0, 0, ht_test_wait_recovery_fn);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(waiter));
 	KUNIT_ASSERT_GT(test, kcds_ht_recovery_cnt(ctx->ht), 0ULL);
-	walked = ht_kunit_recovery_walked(ctx->ht);
+	walked = kcds_ht_kunit_recovery_walked(ctx->ht);
 
 	complete(&ctx->release);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(stalled));
-	kunit_deactivate_static_stub(test, ht_kunit_anchor_dropped);
+	kunit_deactivate_static_stub(test, kcds_ht_kunit_anchor_dropped);
 	KUNIT_EXPECT_NOT_NULL(test, stalled->value);
 
 	/* Assert: the anchor, the cells inserted behind it and the older ones after them */

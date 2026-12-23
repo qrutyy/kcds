@@ -230,7 +230,7 @@ static void KCDS_KTEST(ht_lost_insertion_drops_its_value)(struct kunit *test)
 	init_completion(&ctx->link_parked);
 	init_completion(&ctx->link_release);
 	atomic_set(&ctx->link_armed, 1);
-	kunit_activate_static_stub(test, ht_kunit_cell_linking, kcds_ht_test_cell_linking_stub);
+	kunit_activate_static_stub(test, kcds_ht_kunit_cell_linking, kcds_ht_test_cell_linking_stub);
 	loser->key = 7;
 	loser->stub_visible = true;
 	kcds_ht_test_job_start(ctx, loser, 1, 0, kcds_ht_test_insert_fn);
@@ -245,7 +245,7 @@ static void KCDS_KTEST(ht_lost_insertion_drops_its_value)(struct kunit *test)
 	/* Act: the parked insertion resumes and loses its link */
 	complete(&ctx->link_release);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(loser));
-	kunit_deactivate_static_stub(test, ht_kunit_cell_linking);
+	kunit_deactivate_static_stub(test, kcds_ht_kunit_cell_linking);
 
 	/* Assert: it pinned the value that won... */
 	KUNIT_EXPECT_PTR_EQ(test, loser->value, (void *)value);
@@ -673,7 +673,7 @@ static void ht_test_request_behind(struct kcds_ht_test_ctx *ctx, struct kcds_ht_
 	KUNIT_ASSERT_TRUE(test, wait_for_completion_timeout(&ctx->hold_parked,
 							    msecs_to_jiffies(KCDS_HT_TEST_WAIT_MS)));
 	KUNIT_ASSERT_NULL(test, kcds_ht_test_insert(ctx, 300, &is_new));
-	KUNIT_ASSERT_TRUE(test, ht_kunit_reclaim_requests_pending(ctx->ht));
+	KUNIT_ASSERT_TRUE(test, kcds_ht_kunit_reclaim_requests_pending(ctx->ht));
 
 	/* the table goes with the entries still in it */
 	WRITE_ONCE(ctx->tearing_down, true);

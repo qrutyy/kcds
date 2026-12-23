@@ -43,7 +43,7 @@ struct kcds_debra_global_rec {
 } ____cacheline_aligned;
 
 struct kcds_debra_limbo {
-	struct kcds_lf_list_node *head;
+	struct kcds_ht_cell *head;
 	u32 cnt;
 };
 
@@ -75,11 +75,11 @@ struct kcds_debra_state {
 
 	/* the table this state reclaims for */
 	struct kcds_ht *ht;
-	const struct kcds_lf_list_ops *ops;
+	const struct kcds_ht_cell_ops *ops;
 	void *ctx;
 };
 
-static inline struct kcds_lf_list *ht_bucket(const struct kcds_ht *ht, u64 key)
+static inline struct kcds_ht_bucket *ht_bucket(const struct kcds_ht *ht, u64 key)
 {
 	return &ht->buckets[hash_64(key, ht->bucket_bits)];
 }
@@ -92,7 +92,7 @@ void kcds_debra_leave_qstate(struct kcds_debra_state *debra, int tid);
 void kcds_debra_enter_qstate(struct kcds_debra_state *debra, int tid);
 
 void kcds_debra_retire_range(struct kcds_debra_state *debra, int tid,
-		       struct kcds_lf_list_node *first, struct kcds_lf_list_node *last);
+		       struct kcds_ht_cell *first, struct kcds_ht_cell *last);
 
 struct kcds_debra_state *kcds_debra_alloc(struct kcds_ht *ht);
 void kcds_debra_destroy(struct kcds_debra_state *debra);
@@ -101,12 +101,12 @@ u64 kcds_debra_epoch(const struct kcds_debra_state *debra);
 size_t kcds_debra_mem_usage(const struct kcds_debra_state *debra);
 
 #if IS_ENABLED(CONFIG_KUNIT)
-void ht_kunit_cell_reached(struct kcds_lf_list_node *cell);
-bool ht_debra_is_active(const struct kcds_ht *ht, unsigned int tid);
-u32 ht_debra_limbo_cnt(const struct kcds_ht *ht, unsigned int tid);
-u32 ht_debra_limbo_total(const struct kcds_ht *ht);
+void kcds_ht_kunit_cell_reached(struct kcds_ht_cell *cell);
+bool kcds_ht_debra_is_active(const struct kcds_ht *ht, unsigned int tid);
+u32 kcds_ht_debra_limbo_cnt(const struct kcds_ht *ht, unsigned int tid);
+u32 kcds_ht_debra_limbo_total(const struct kcds_ht *ht);
 #else
-static inline void ht_kunit_cell_reached(struct kcds_lf_list_node *cell) { }
+static inline void kcds_ht_kunit_cell_reached(struct kcds_ht_cell *cell) { }
 #endif
 
 #endif

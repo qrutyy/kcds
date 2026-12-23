@@ -6,17 +6,17 @@
 #include <linux/hashtable.h>
 #include <linux/slab.h>
 
-#define HT_MAP_BITS 7
-#define CHUNK_SIZE (1024 * 2)
-#define BUCKET_NUM ((u64)(key / (CHUNK_SIZE)))
+#define KCDS_HASHTABLE_MAP_BITS 7
+#define KCDS_HASHTABLE_CHUNK_SIZE (1024 * 2)
+#define KCDS_HASHTABLE_BUCKET_NUM ((u64)(key / (KCDS_HASHTABLE_CHUNK_SIZE)))
 
-struct hashtable {
-	DECLARE_HASHTABLE(head, HT_MAP_BITS);
-	struct hash_el *last_el;
+struct kcds_hashtable {
+	DECLARE_HASHTABLE(head, KCDS_HASHTABLE_MAP_BITS);
+	struct kcds_hash_el *last_el;
 	u8 max_bck_num;
 };
 
-struct hash_el {
+struct kcds_hash_el {
 	u64 key;
 	void *value;
 	struct hlist_node node;
@@ -29,7 +29,7 @@ struct hash_el {
  *
  * @return hashtable structure, NULL on error
  */
-struct hashtable *hashtable_init(struct kmem_cache *node_cache);
+struct kcds_hashtable *kcds_hashtable_init(struct kmem_cache *node_cache);
 
 /**
  * Inserts node with provided key-value pair into the hashtable.
@@ -42,9 +42,9 @@ struct hashtable *hashtable_init(struct kmem_cache *node_cache);
  *
  * @return inserted node, NULL if:
  *  - if key == 0
- *  - if failed to insert key (check lf_list_add)
+ *  - if failed to insert key (check kcds_hashtable_insert)
  */
-struct hash_el *hashtable_insert(struct hashtable *hm, u64 key, void *value, struct kmem_cache *node_cache, struct kmem_cache *value_cache);
+struct kcds_hash_el *kcds_hashtable_insert(struct kcds_hashtable *hm, u64 key, void *value, struct kmem_cache *node_cache, struct kmem_cache *value_cache);
 
 /**
  * Frees the allocated memory and caches.
@@ -56,7 +56,7 @@ struct hash_el *hashtable_insert(struct hashtable *hm, u64 key, void *value, str
  *
  * @return void
  */
-void hashtable_free(struct hashtable *hm, struct kmem_cache *node_cache, struct kmem_cache *value_cache);
+void kcds_hashtable_free(struct kcds_hashtable *hm, struct kmem_cache *node_cache, struct kmem_cache *value_cache);
 
 /**
  * Searches for node with provided key in the hashtable.
@@ -66,7 +66,7 @@ void hashtable_free(struct hashtable *hm, struct kmem_cache *node_cache, struct 
  *
  * @return node on success, NULL on fail
  */
-struct hash_el *hashtable_find_node(struct hashtable *hm, u64 key);
+struct kcds_hash_el *kcds_hashtable_find_node(struct kcds_hashtable *hm, u64 key);
 
 /**
  * Searches for node with max key smaller than provided one.
@@ -77,7 +77,7 @@ struct hash_el *hashtable_find_node(struct hashtable *hm, u64 key);
  *
  * @return prev_node on success, NULL on fail
  */
-struct hash_el *hashtable_prev(struct hashtable *hm, u64 key, u64 *prev_key);
+struct kcds_hash_el *kcds_hashtable_prev(struct kcds_hashtable *hm, u64 key, u64 *prev_key);
 
 /**
  * Removes the node from the hashtable. Frees the node specific mem.
@@ -88,9 +88,9 @@ struct hash_el *hashtable_prev(struct hashtable *hm, u64 key, u64 *prev_key);
  *
  * @return void
  */
-void hashtable_remove(struct hashtable *hm, u64 key, struct kmem_cache *value_cache);
+void kcds_hashtable_remove(struct kcds_hashtable *hm, u64 key, struct kmem_cache *value_cache);
 
 // @return bool if empty
-bool hashtable_is_empty(struct hashtable *ht);
+bool kcds_hashtable_is_empty(struct kcds_hashtable *ht);
 
 #endif
