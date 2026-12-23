@@ -1,6 +1,6 @@
 
-#ifndef _LSV_HT_H
-#define _LSV_HT_H
+#ifndef _KCDS_HT_H
+#define _KCDS_HT_H
 
 #include <linux/atomic.h>
 #include <linux/limits.h>
@@ -15,10 +15,10 @@
  *
  * Link to paper: https://dl.acm.org/doi/10.1145/2486159.2486184
  *
- * Participants are lsv_shard_wq workers: [DtA] assumes a fixed set of threads with
- * ids 0..n-1, and the worker id plays that role (lsv_shard_wq_worker_id()). Every
- * lsv_ht_* operation must run on a worker created before the table; any other
- * caller fails the operation. Callbacks in lsv_lf_list_ops must not call back
+ * Participants are kcds_shard_wq workers: [DtA] assumes a fixed set of threads with
+ * ids 0..n-1, and the worker id plays that role (kcds_shard_wq_worker_id()). Every
+ * kcds_ht_* operation must run on a worker created before the table; any other
+ * caller fails the operation. Callbacks in kcds_lf_list_ops must not call back
  * into the same table.
  *
  * Lifetimes: a cell is a pure list element that owns neither its key nor its
@@ -37,12 +37,12 @@
  * no fixed order, and the two would not balance.
  */
 
-struct lsv_ht;
-struct lsv_lf_list;
+struct kcds_ht;
+struct kcds_lf_list;
 
-struct lsv_lf_list_node {
+struct kcds_lf_list_node {
 	/* two low bits: 0x1 deleted, 0x2 frozen */
-	struct lsv_lf_list_node *next;
+	struct kcds_lf_list_node *next;
 	/*
 	 * A cell is first an unpublished recovery copy, if it is one at all, and
 	 * is queued for reclamation only after it has been published and then
@@ -50,9 +50,9 @@ struct lsv_lf_list_node {
 	 */
 	union {
 		/* reclamation buffer link, owned by the retiring participant */
-		struct lsv_lf_list_node *removed_link;
-		/* recovery copies until published: the frozen lsvginal replaced */
-		struct lsv_lf_list_node *copy_src;
+		struct kcds_lf_list_node *removed_link;
+		/* recovery copies until published: the frozen original replaced */
+		struct kcds_lf_list_node *copy_src;
 	};
 	u64 insert_ts;
 	/*
@@ -63,7 +63,7 @@ struct lsv_lf_list_node {
 
 	/*
 	 * Retired while a recovery could still depend on it ([DtA] 4.5), or a
-	 * frozen lsvginal bypassed by a recovery. Such cells are held back
+	 * frozen original bypassed by a recovery. Such cells are held back
 	 * until no thread is stuck or recovered any more.
 	 */
 	u64 retired_frozen : 1;
@@ -73,15 +73,15 @@ struct lsv_lf_list_node {
 	void *value;
 };
 
-typedef struct lsv_lf_list_node *(*lsv_lf_list_node_alloc_op_t)(u64 key, void *ctx);
-typedef struct lsv_lf_list_node *(*lsv_lf_list_node_copy_op_t)(struct lsv_lf_list_node *src,
+typedef struct kcds_lf_list_node *(*kcds_lf_list_node_alloc_op_t)(u64 key, void *ctx);
+typedef struct kcds_lf_list_node *(*kcds_lf_list_node_copy_op_t)(struct kcds_lf_list_node *src,
 							       void *ctx);
-typedef void (*lsv_lf_list_node_dealloc_op_t)(struct lsv_lf_list_node *node, void *ctx);
-typedef bool (*lsv_lf_list_value_get_op_t)(struct lsv_lf_list_node *node, void *ctx);
-typedef bool (*lsv_lf_list_value_is_dead_op_t)(struct lsv_lf_list_node *node, void *ctx);
-typedef void (*lsv_lf_list_value_put_new_op_t)(struct lsv_lf_list_node *node, void *ctx);
+typedef void (*kcds_lf_list_node_dealloc_op_t)(struct kcds_lf_list_node *node, void *ctx);
+typedef bool (*kcds_lf_list_value_get_op_t)(struct kcds_lf_list_node *node, void *ctx);
+typedef bool (*kcds_lf_list_value_is_dead_op_t)(struct kcds_lf_list_node *node, void *ctx);
+typedef void (*kcds_lf_list_value_put_new_op_t)(struct kcds_lf_list_node *node, void *ctx);
 
-struct lsv_lf_list_ops {
+struct kcds_lf_list_ops {
 	/*
 	 * A cell for a new value. Never called with a reserved key: the
 	 * sentinels are part of the table and never come from here.
@@ -96,21 +96,21 @@ struct lsv_lf_list_ops {
 	 * from reclamation, and the few each idle participant holds until
 	 * such a request reaches it.
 	 */
-	lsv_lf_list_node_alloc_op_t node_alloc;
+	kcds_lf_list_node_alloc_op_t node_alloc;
 	/*
 	 * A fresh cell carrying the key and the very same value as src. Called
 	 * only to recover a stalled participant, and a recovery that cannot
 	 * copy cannot finish: it must not depend on the pool of node_alloc()
-	 * alone, see LSV_DTA_SPARE_CELLS.
+	 * alone, see KCDS_DTA_SPARE_CELLS.
 	 */
-	lsv_lf_list_node_copy_op_t node_copy;
+	kcds_lf_list_node_copy_op_t node_copy;
 	/*
 	 * Gives back a cell of either kind; the value is not its to release.
 	 * A cell of node_alloc() that an insertion gives back unpublished had
 	 * its value made with an initial reference for the caller that never
 	 * gets it: with value_put_new, the table drops that reference first.
 	 */
-	lsv_lf_list_node_dealloc_op_t node_dealloc;
+	kcds_lf_list_node_dealloc_op_t node_dealloc;
 	/*
 	 * The value's references: all three, or none when values are not
 	 * refcounted. value_get() takes one unless none is left, and a value
@@ -118,9 +118,9 @@ struct lsv_lf_list_ops {
 	 * has run out. value_put_new() drops the initial reference of a value
 	 * nobody else has seen, the last one it has.
 	 */
-	lsv_lf_list_value_get_op_t value_get;
-	lsv_lf_list_value_is_dead_op_t value_is_dead;
-	lsv_lf_list_value_put_new_op_t value_put_new;
+	kcds_lf_list_value_get_op_t value_get;
+	kcds_lf_list_value_is_dead_op_t value_is_dead;
+	kcds_lf_list_value_put_new_op_t value_put_new;
 };
 
 /*
@@ -128,22 +128,22 @@ struct lsv_lf_list_ops {
  * the buckets have in common, the tail sentinel included, so that the first
  * cell of a bucket is a single load away from the bucket array.
  */
-struct lsv_lf_list {
-	struct lsv_lf_list_node head;
+struct kcds_lf_list {
+	struct kcds_lf_list_node head;
 };
 
-struct lsv_dta_state;
+struct kcds_dta_state;
 
-struct lsv_ht {
+struct kcds_ht {
 	/* |bucket_cnt| buckets */
-	struct lsv_lf_list *buckets;
+	struct kcds_lf_list *buckets;
 	/* where every bucket ends; never linked behind, marked or frozen */
-	struct lsv_lf_list_node tail;
+	struct kcds_lf_list_node tail;
 
-	const struct lsv_lf_list_ops *ops;
+	const struct kcds_lf_list_ops *ops;
 	void *ctx;
 
-	struct lsv_dta_state *dta;
+	struct kcds_dta_state *dta;
 
 	u64 bucket_cnt;
 	u64 bucket_bits;
@@ -154,21 +154,21 @@ struct lsv_ht {
 
 /*
  * The cell linked after |cell|, deleted and frozen tags stripped. For walking a
- * table no operation runs on any more, such as right before lsv_ht_free().
+ * table no operation runs on any more, such as right before kcds_ht_free().
  */
-static inline struct lsv_lf_list_node *lsv_ht_cell_next(const struct lsv_lf_list_node *cell)
+static inline struct kcds_lf_list_node *kcds_ht_cell_next(const struct kcds_lf_list_node *cell)
 {
-	return (struct lsv_lf_list_node *)((uintptr_t)READ_ONCE(cell->next) & ~0x3UL);
+	return (struct kcds_lf_list_node *)((uintptr_t)READ_ONCE(cell->next) & ~0x3UL);
 }
 
-static inline u64 lsv_ht_entry_cnt(const struct lsv_ht *ht)
+static inline u64 kcds_ht_entry_cnt(const struct kcds_ht *ht)
 {
 	return atomic64_read(&ht->entry_cnt);
 }
 
-static inline bool lsv_ht_is_full(const struct lsv_ht *ht)
+static inline bool kcds_ht_is_full(const struct kcds_ht *ht)
 {
-	return lsv_ht_entry_cnt(ht) >= ht->max_entry_cnt;
+	return kcds_ht_entry_cnt(ht) >= ht->max_entry_cnt;
 }
 
 /*
@@ -177,6 +177,6 @@ static inline bool lsv_ht_is_full(const struct lsv_ht *ht)
  * restart and the table the cells of the range that was frozen for it. A
  * recovery counts once it is over, however many passes it took.
  */
-u64 lsv_ht_recovery_cnt(const struct lsv_ht *ht);
+u64 kcds_ht_recovery_cnt(const struct kcds_ht *ht);
 
-#endif /* _LSV_HT_H */
+#endif /* _KCDS_HT_H */

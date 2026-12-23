@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 
-#ifndef _LSV_HT_EBR_H
-#define _LSV_HT_EBR_H
+#ifndef _KCDS_HT_EBR_H
+#define _KCDS_HT_EBR_H
 
 #include <linux/atomic.h>
 #include <linux/limits.h>
@@ -29,38 +29,38 @@
  *     recovery to copy cells for.
  *   - A cell is smaller: no timestamps.
  *
- * Participants are lsv_shard_wq workers, the worker id being the participant id
- * (lsv_shard_wq_worker_id()). Every lsv_ht_* operation must run on a worker created
+ * Participants are kcds_shard_wq workers, the worker id being the participant id
+ * (kcds_shard_wq_worker_id()). Every kcds_ht_* operation must run on a worker created
  * before the table; any other caller fails the operation. Callbacks in
- * lsv_lf_list_ops must not call back into the same table.
+ * kcds_lf_list_ops must not call back into the same table.
  *
  * Lifetimes: a cell is a pure list element that owns neither its key nor its
  * value. A value must outlive every cell that points at it, and a cell must
  * never be used after the call that found it has returned.
  */
 
-struct lsv_ht;
-struct lsv_lf_list;
+struct kcds_ht;
+struct kcds_lf_list;
 
-struct lsv_lf_list_node {
+struct kcds_lf_list_node {
 	/* low bit: deleted (Harris) */
-	struct lsv_lf_list_node *next;
+	struct kcds_lf_list_node *next;
 	/* limbo list link, see ebr_local.c and ebr_global.c */
-	struct lsv_lf_list_node *removed_link;
+	struct kcds_lf_list_node *removed_link;
 	/* set once when the cell is created, never changed */
 	u64 key;
 	void *value;
 };
 
-typedef struct lsv_lf_list_node *(*lsv_lf_list_node_alloc_op_t)(u64 key, void *ctx);
-typedef struct lsv_lf_list_node *(*lsv_lf_list_node_copy_op_t)(struct lsv_lf_list_node *src,
+typedef struct kcds_lf_list_node *(*kcds_lf_list_node_alloc_op_t)(u64 key, void *ctx);
+typedef struct kcds_lf_list_node *(*kcds_lf_list_node_copy_op_t)(struct kcds_lf_list_node *src,
 							       void *ctx);
-typedef void (*lsv_lf_list_node_dealloc_op_t)(struct lsv_lf_list_node *node, void *ctx);
-typedef bool (*lsv_lf_list_value_get_op_t)(struct lsv_lf_list_node *node, void *ctx);
-typedef bool (*lsv_lf_list_value_is_dead_op_t)(struct lsv_lf_list_node *node, void *ctx);
-typedef void (*lsv_lf_list_value_put_new_op_t)(struct lsv_lf_list_node *node, void *ctx);
+typedef void (*kcds_lf_list_node_dealloc_op_t)(struct kcds_lf_list_node *node, void *ctx);
+typedef bool (*kcds_lf_list_value_get_op_t)(struct kcds_lf_list_node *node, void *ctx);
+typedef bool (*kcds_lf_list_value_is_dead_op_t)(struct kcds_lf_list_node *node, void *ctx);
+typedef void (*kcds_lf_list_value_put_new_op_t)(struct kcds_lf_list_node *node, void *ctx);
 
-struct lsv_lf_list_ops {
+struct kcds_lf_list_ops {
 	/*
 	 * A cell for a new value. Never called with a reserved key: the
 	 * sentinels are part of the table and never come from here.
@@ -74,16 +74,16 @@ struct lsv_lf_list_ops {
 	 * cells retired during the last two epochs, plus whatever a stalled
 	 * participant keeps from reclamation.
 	 */
-	lsv_lf_list_node_alloc_op_t node_alloc;
+	kcds_lf_list_node_alloc_op_t node_alloc;
 	/* Unused by this table: kept so that both tables take the same ops. */
-	lsv_lf_list_node_copy_op_t node_copy;
+	kcds_lf_list_node_copy_op_t node_copy;
 	/*
 	 * Gives back a cell; the value is not its to release. A cell of
 	 * node_alloc() that an insertion gives back unpublished had its value
 	 * made with an initial reference for the caller that never gets it:
 	 * with value_put_new, the table drops that reference first.
 	 */
-	lsv_lf_list_node_dealloc_op_t node_dealloc;
+	kcds_lf_list_node_dealloc_op_t node_dealloc;
 	/*
 	 * The value's references: all three, or none when values are not
 	 * refcounted. value_get() takes one unless none is left, and a value
@@ -91,31 +91,31 @@ struct lsv_lf_list_ops {
 	 * has run out. value_put_new() drops the initial reference of a value
 	 * nobody else has seen, the last one it has.
 	 */
-	lsv_lf_list_value_get_op_t value_get;
-	lsv_lf_list_value_is_dead_op_t value_is_dead;
-	lsv_lf_list_value_put_new_op_t value_put_new;
+	kcds_lf_list_value_get_op_t value_get;
+	kcds_lf_list_value_is_dead_op_t value_is_dead;
+	kcds_lf_list_value_put_new_op_t value_put_new;
 };
 
 /*
  * A bucket is its head sentinel and nothing else: the table keeps everything
  * the buckets have in common, the tail sentinel included.
  */
-struct lsv_lf_list {
-	struct lsv_lf_list_node head;
+struct kcds_lf_list {
+	struct kcds_lf_list_node head;
 };
 
-struct lsv_ebr_state;
+struct kcds_ebr_state;
 
-struct lsv_ht {
+struct kcds_ht {
 	/* |bucket_cnt| buckets */
-	struct lsv_lf_list *buckets;
+	struct kcds_lf_list *buckets;
 	/* where every bucket ends; never linked behind or marked */
-	struct lsv_lf_list_node tail;
+	struct kcds_lf_list_node tail;
 
-	const struct lsv_lf_list_ops *ops;
+	const struct kcds_lf_list_ops *ops;
 	void *ctx;
 
-	struct lsv_ebr_state *ebr;
+	struct kcds_ebr_state *ebr;
 
 	u64 bucket_cnt;
 	u64 bucket_bits;
@@ -126,24 +126,24 @@ struct lsv_ht {
 
 /*
  * The cell linked after |cell|, deleted tag stripped. For walking a table no
- * operation runs on any more, such as right before lsv_ht_free().
+ * operation runs on any more, such as right before kcds_ht_free().
  */
-static inline struct lsv_lf_list_node *lsv_ht_cell_next(const struct lsv_lf_list_node *cell)
+static inline struct kcds_lf_list_node *kcds_ht_cell_next(const struct kcds_lf_list_node *cell)
 {
-	return (struct lsv_lf_list_node *)((uintptr_t)READ_ONCE(cell->next) & ~0x1UL);
+	return (struct kcds_lf_list_node *)((uintptr_t)READ_ONCE(cell->next) & ~0x1UL);
 }
 
-static inline u64 lsv_ht_entry_cnt(const struct lsv_ht *ht)
+static inline u64 kcds_ht_entry_cnt(const struct kcds_ht *ht)
 {
 	return atomic64_read(&ht->entry_cnt);
 }
 
-static inline bool lsv_ht_is_full(const struct lsv_ht *ht)
+static inline bool kcds_ht_is_full(const struct kcds_ht *ht)
 {
-	return lsv_ht_entry_cnt(ht) >= ht->max_entry_cnt;
+	return kcds_ht_entry_cnt(ht) >= ht->max_entry_cnt;
 }
 
 /* The global epoch, a diagnostic: how far reclamation has got. */
-u64 lsv_ht_epoch(const struct lsv_ht *ht);
+u64 kcds_ht_epoch(const struct kcds_ht *ht);
 
-#endif /* _LSV_HT_EBR_H */
+#endif /* _KCDS_HT_EBR_H */

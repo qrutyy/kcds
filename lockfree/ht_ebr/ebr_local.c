@@ -26,21 +26,21 @@
 #include <linux/slab.h>
 
 #include "ebr.h"
-#include "tests/include_static/__static_kunit_lsv_ht.h"
+#include "tests/include_static/__static_kunit_kcds_ht.h"
 
 /*
  * A limbo list: the cells a participant retired while it observed |epoch|,
- * linked through lsv_lf_list_node::removed_link.
+ * linked through kcds_lf_list_node::removed_link.
  */
-struct lsv_ebr_limbo {
-	struct lsv_lf_list_node *head;
+struct kcds_ebr_limbo {
+	struct kcds_lf_list_node *head;
 	u64 epoch;
 	u32 cnt;
 };
 
 /* Per-participant state private to its owner, apart from |reclaim_queued|. */
-struct lsv_ebr_local_rec {
-	struct lsv_ebr_limbo limbo[LSV_EBR_NR_EPOCHS];
+struct kcds_ebr_local_rec {
+	struct kcds_ebr_limbo limbo[KCDS_EBR_NR_EPOCHS];
 	/* cells in all three limbo lists */
 	u32 retire_cnt;
 	/* operations ended, which paces the attempts to advance the epoch */
@@ -53,21 +53,21 @@ struct lsv_ebr_local_rec {
 	 * so the reclamation runs on the owner's worker, between two of its
 	 * operations.
 	 */
-	struct lsv_shard_wq_work reclaim_ctx;
+	struct kcds_shard_wq_work reclaim_ctx;
 } ____cacheline_aligned;
 
 /*
  * The back-end state. A reclaim request finds it from its local record, and
  * may outlive the rest of the table: see ebr_limbo_destroy().
  */
-struct lsv_ebr_limbo_state {
-	struct lsv_ebr_state *ebr;
+struct kcds_ebr_limbo_state {
+	struct kcds_ebr_state *ebr;
 	/* reclaim requests queued and not run yet; ebr_limbo_destroy() waits for them */
 	atomic_t reclaim_pending;
-	struct lsv_ebr_local_rec rec[];
+	struct kcds_ebr_local_rec rec[];
 };
 
-static struct lsv_ebr_local_rec *ebr_local(struct lsv_ebr_state *ebr, int tid)
+static struct kcds_ebr_local_rec *ebr_local(struct kcds_ebr_state *ebr, int tid)
 {
 	return &ebr->limbo->rec[tid];
 }
@@ -76,7 +76,7 @@ static struct lsv_ebr_local_rec *ebr_local(struct lsv_ebr_state *ebr, int tid)
  * The epoch moves from e to e + 1 once every participant in a critical region
  * has observed e. Returns the epoch as it is now, whoever moved it.
  */
-static u64 ebr_try_advance(struct lsv_ebr_state *ebr)
+static u64 ebr_try_advance(struct kcds_ebr_state *ebr)
 {
 	u64 e = atomic64_read(&ebr->epoch);
 
@@ -89,10 +89,10 @@ static u64 ebr_try_advance(struct lsv_ebr_state *ebr)
 	return atomic64_read(&ebr->epoch);
 }
 
-static u32 ebr_limbo_free(struct lsv_ebr_state *ebr, struct lsv_ebr_local_rec *loc,
-			  struct lsv_ebr_limbo *limbo)
+static u32 ebr_limbo_free(struct kcds_ebr_state *ebr, struct kcds_ebr_local_rec *loc,
+			  struct kcds_ebr_limbo *limbo)
 {
-	struct lsv_lf_list_node *head = limbo->head;
+	struct kcds_lf_list_node *head = limbo->head;
 	u32 freed = limbo->cnt;
 
 	limbo->head = NULL;
@@ -109,10 +109,10 @@ static u32 ebr_limbo_free(struct lsv_ebr_state *ebr, struct lsv_ebr_local_rec *l
  * caller has read. Run by the owner of the lists, inside or outside of a
  * critical region of its own.
  */
-static u32 ebr_reclaim(struct lsv_ebr_state *ebr, int tid, u64 e)
+static u32 ebr_reclaim(struct kcds_ebr_state *ebr, int tid, u64 e)
 {
-	struct lsv_ebr_local_rec *loc = ebr_local(ebr, tid);
-	struct lsv_ebr_limbo *limbo;
+	struct kcds_ebr_local_rec *loc = ebr_local(ebr, tid);
+	struct kcds_ebr_limbo *limbo;
 	u32 freed = 0;
 	unsigned int i;
 
@@ -122,7 +122,7 @@ static u32 ebr_reclaim(struct lsv_ebr_state *ebr, int tid, u64 e)
 	/* pairs with ebr_exit() via the epoch: last loads of a cell come before its free */
 	smp_mb();
 
-	for (i = 0; i < LSV_EBR_NR_EPOCHS; i++) {
+	for (i = 0; i < KCDS_EBR_NR_EPOCHS; i++) {
 		limbo = &loc->limbo[i];
 		if (limbo->cnt && limbo->epoch + 2 <= e)
 			freed += ebr_limbo_free(ebr, loc, limbo);
@@ -140,11 +140,11 @@ static u32 ebr_reclaim(struct lsv_ebr_state *ebr, int tid, u64 e)
  * before: limbo epochs only grow, so a list tagged with another epoch of the
  * same residue is at least three behind, and free to go right away.
  */
-static void ebr_retire(struct lsv_ebr_state *ebr, int tid, struct lsv_lf_list_node *node)
+static void ebr_retire(struct kcds_ebr_state *ebr, int tid, struct kcds_lf_list_node *node)
 {
-	struct lsv_ebr_local_rec *loc = ebr_local(ebr, tid);
+	struct kcds_ebr_local_rec *loc = ebr_local(ebr, tid);
 	u64 e = atomic64_read(&ebr->epoch);
-	struct lsv_ebr_limbo *limbo = &loc->limbo[e % LSV_EBR_NR_EPOCHS];
+	struct kcds_ebr_limbo *limbo = &loc->limbo[e % KCDS_EBR_NR_EPOCHS];
 
 	if (limbo->cnt && limbo->epoch != e) {
 		/* pairs with ebr_exit(), as in ebr_reclaim() */
@@ -159,14 +159,14 @@ static void ebr_retire(struct lsv_ebr_state *ebr, int tid, struct lsv_lf_list_no
 	loc->retire_cnt++;
 }
 
-void ebr_retire_span(struct lsv_ebr_state *ebr, int tid,
-		     struct lsv_lf_list_node *first, struct lsv_lf_list_node *last)
+void ebr_retire_span(struct kcds_ebr_state *ebr, int tid,
+		     struct kcds_lf_list_node *first, struct kcds_lf_list_node *last)
 {
-	struct lsv_lf_list_node *node;
-	struct lsv_lf_list_node *next;
+	struct kcds_lf_list_node *node;
+	struct kcds_lf_list_node *next;
 
-	for (node = lsv_ht_strip_mark(first); node != last; node = next) {
-		next = lsv_ht_strip_mark(READ_ONCE(node->next));
+	for (node = kcds_ht_strip_mark(first); node != last; node = next) {
+		next = kcds_ht_strip_mark(READ_ONCE(node->next));
 		ebr_retire(ebr, tid, node);
 	}
 }
@@ -176,7 +176,7 @@ void ebr_retire_span(struct lsv_ebr_state *ebr, int tid,
  * other participants let it and frees what that gave back. Two advances are
  * what a cell retired in the current epoch needs.
  */
-static u32 ebr_reclaim_quiescent(struct lsv_ebr_state *ebr, int tid)
+static u32 ebr_reclaim_quiescent(struct kcds_ebr_state *ebr, int tid)
 {
 	u32 freed = 0;
 	u64 e;
@@ -192,14 +192,14 @@ static u32 ebr_reclaim_quiescent(struct lsv_ebr_state *ebr, int tid)
 	return freed;
 }
 
-u32 ebr_op_end(struct lsv_ht *ht, int tid, bool no_cell)
+u32 ebr_op_end(struct kcds_ht *ht, int tid, bool no_cell)
 {
-	struct lsv_ebr_state *ebr = ht->ebr;
-	struct lsv_ebr_local_rec *loc = ebr_local(ebr, tid);
+	struct kcds_ebr_state *ebr = ht->ebr;
+	struct kcds_ebr_local_rec *loc = ebr_local(ebr, tid);
 	bool paced;
 
 	ebr_exit(ebr, tid);
-	paced = ++loc->op_cnt % LSV_EBR_ADVANCE_FREQ == 0;
+	paced = ++loc->op_cnt % KCDS_EBR_ADVANCE_FREQ == 0;
 
 	/*
 	 * Trying to advance scans every record, so it is paced, unless cells
@@ -207,7 +207,7 @@ u32 ebr_op_end(struct lsv_ht *ht, int tid, bool no_cell)
 	 * one. Checking whether a limbo list has come of age is a single load,
 	 * and done whenever there is something in limbo.
 	 */
-	if (no_cell || paced || loc->retire_cnt >= LSV_EBR_RETIRE_THRESHOLD ||
+	if (no_cell || paced || loc->retire_cnt >= KCDS_EBR_RETIRE_THRESHOLD ||
 	    (loc->retire_cnt && ebr_table_filling(ht)))
 		return ebr_reclaim_quiescent(ebr, tid);
 
@@ -219,14 +219,14 @@ u32 ebr_op_end(struct lsv_ht *ht, int tid, bool no_cell)
  * lists, between two of its operations, so that the lists never have two
  * threads at once.
  */
-static void ebr_reclaim_request_run(struct lsv_shard_wq_work *ctx)
+static void ebr_reclaim_request_run(struct kcds_shard_wq_work *ctx)
 {
-	struct lsv_ebr_local_rec *loc = container_of(ctx, struct lsv_ebr_local_rec,
+	struct kcds_ebr_local_rec *loc = container_of(ctx, struct kcds_ebr_local_rec,
 						     reclaim_ctx);
-	unsigned int tid = lsv_shard_wq_worker_id(lsv_shard_wq_current_worker());
-	struct lsv_ebr_limbo_state *limbo = container_of(loc - tid, struct lsv_ebr_limbo_state,
+	unsigned int tid = kcds_shard_wq_worker_id(kcds_shard_wq_current_worker());
+	struct kcds_ebr_limbo_state *limbo = container_of(loc - tid, struct kcds_ebr_limbo_state,
 							 rec[0]);
-	struct lsv_ebr_state *ebr = limbo->ebr;
+	struct kcds_ebr_state *ebr = limbo->ebr;
 
 	/* the table was freed on this very worker, and left this to free */
 	if (!ebr) {
@@ -248,9 +248,9 @@ static void ebr_reclaim_request_run(struct lsv_shard_wq_work *ctx)
  * are their owner's alone, and an owner that no longer operates on the table
  * would keep them for as long as the table lives.
  */
-void ebr_request_reclaim(struct lsv_ebr_state *ebr, int my_tid)
+void ebr_request_reclaim(struct kcds_ebr_state *ebr, int my_tid)
 {
-	struct lsv_ebr_local_rec *loc;
+	struct kcds_ebr_local_rec *loc;
 	unsigned int i;
 
 	for (i = 0; i < ebr->nr_threads; i++) {
@@ -265,16 +265,16 @@ void ebr_request_reclaim(struct lsv_ebr_state *ebr, int my_tid)
 		 * that is gone has no one to scan the buffer, so no request.
 		 */
 		atomic_inc(&ebr->limbo->reclaim_pending);
-		if (!lsv_shard_wq_queue_work_by_id(i, &loc->reclaim_ctx)) {
+		if (!kcds_shard_wq_queue_work_by_id(i, &loc->reclaim_ctx)) {
 			atomic_dec(&ebr->limbo->reclaim_pending);
 			atomic_set(&loc->reclaim_queued, 0);
 		}
 	}
 }
 
-int ebr_limbo_alloc(struct lsv_ebr_state *ebr)
+int ebr_limbo_alloc(struct kcds_ebr_state *ebr)
 {
-	struct lsv_ebr_limbo_state *limbo;
+	struct kcds_ebr_limbo_state *limbo;
 	unsigned int i;
 
 	limbo = kvzalloc(struct_size(limbo, rec, ebr->nr_threads), GFP_KERNEL);
@@ -283,7 +283,7 @@ int ebr_limbo_alloc(struct lsv_ebr_state *ebr)
 
 	limbo->ebr = ebr;
 	for (i = 0; i < ebr->nr_threads; i++)
-		lsv_shard_wq_init_work(&limbo->rec[i].reclaim_ctx, ebr_reclaim_request_run);
+		kcds_shard_wq_init_work(&limbo->rec[i].reclaim_ctx, ebr_reclaim_request_run);
 
 	ebr->limbo = limbo;
 	return 0;
@@ -293,15 +293,15 @@ int ebr_limbo_alloc(struct lsv_ebr_state *ebr)
  * Whether a reclaim request is queued on the worker this runs on. It cannot
  * be running: the worker is busy here, and runs it only after this returns.
  */
-static bool ebr_own_request_queued(struct lsv_ebr_state *ebr)
+static bool ebr_own_request_queued(struct kcds_ebr_state *ebr)
 {
-	struct lsv_shard_wq_worker *worker = lsv_shard_wq_current_worker();
+	struct kcds_shard_wq_worker *worker = kcds_shard_wq_current_worker();
 	unsigned int tid;
 
 	if (!worker)
 		return false;
 
-	tid = lsv_shard_wq_worker_id(worker);
+	tid = kcds_shard_wq_worker_id(worker);
 	return tid < ebr->nr_threads && atomic_read(&ebr_local(ebr, tid)->reclaim_queued);
 }
 
@@ -311,11 +311,11 @@ static bool ebr_own_request_queued(struct lsv_ebr_state *ebr)
  * queued behind this very call would never come, so it is left the memory it
  * touches, and frees it once it runs.
  */
-void ebr_limbo_destroy(struct lsv_ebr_state *ebr)
+void ebr_limbo_destroy(struct kcds_ebr_state *ebr)
 {
-	struct lsv_ebr_limbo_state *limbo = ebr->limbo;
+	struct kcds_ebr_limbo_state *limbo = ebr->limbo;
 	bool own_request = ebr_own_request_queued(ebr);
-	struct lsv_ebr_local_rec *loc;
+	struct kcds_ebr_local_rec *loc;
 	unsigned int i, j;
 
 	while (atomic_read(&limbo->reclaim_pending) > own_request)
@@ -323,7 +323,7 @@ void ebr_limbo_destroy(struct lsv_ebr_state *ebr)
 
 	for (i = 0; i < ebr->nr_threads; i++) {
 		loc = ebr_local(ebr, i);
-		for (j = 0; j < LSV_EBR_NR_EPOCHS; j++)
+		for (j = 0; j < KCDS_EBR_NR_EPOCHS; j++)
 			ebr_limbo_free(ebr, loc, &loc->limbo[j]);
 	}
 
@@ -334,20 +334,20 @@ void ebr_limbo_destroy(struct lsv_ebr_state *ebr)
 	ebr->limbo = NULL;
 }
 
-size_t ebr_limbo_mem_usage(const struct lsv_ebr_state *ebr)
+size_t ebr_limbo_mem_usage(const struct kcds_ebr_state *ebr)
 {
 	return struct_size(ebr->limbo, rec, ebr->nr_threads);
 }
 
 #if IS_ENABLED(CONFIG_KUNIT)
 /* Cells waiting in the limbo lists of |tid|. */
-u32 ht_ebr_limbo_cnt(const struct lsv_ht *ht, unsigned int tid)
+u32 ht_ebr_limbo_cnt(const struct kcds_ht *ht, unsigned int tid)
 {
 	return READ_ONCE(ht->ebr->limbo->rec[tid].retire_cnt);
 }
 
 /* Cells waiting in limbo, all participants together. */
-u32 ht_ebr_limbo_total(const struct lsv_ht *ht)
+u32 ht_ebr_limbo_total(const struct kcds_ht *ht)
 {
 	u32 total = 0;
 	unsigned int i;
@@ -359,7 +359,7 @@ u32 ht_ebr_limbo_total(const struct lsv_ht *ht)
 }
 
 /* Reclaim requests queued on the workers of participants and not run yet. */
-bool ht_kunit_reclaim_requests_pending(const struct lsv_ht *ht)
+bool ht_kunit_reclaim_requests_pending(const struct kcds_ht *ht)
 {
 	return atomic_read(&ht->ebr->limbo->reclaim_pending);
 }

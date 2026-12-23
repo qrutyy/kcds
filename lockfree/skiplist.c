@@ -95,12 +95,12 @@ static s32 random_levels(struct skiplist *sl)
  * In our case - node is a tower. Node's next - is an array of next nodes.
  * - !size_t array for safe pointer storage.
  */
-static struct skiplist_node *node_alloc(sector_t key, void *value, s32 height, struct kmem_cache *lsbdd_node_cache)
+static struct skiplist_node *node_alloc(u64 key, void *value, s32 height, struct kmem_cache *node_cache)
 {
-	BUG_ON(height <= 0 || height > MAX_LVL || !lsbdd_node_cache);
+	BUG_ON(height <= 0 || height > MAX_LVL || !node_cache);
 	struct skiplist_node *node = NULL;
 
-	node = kmem_cache_zalloc(lsbdd_node_cache, GFP_KERNEL);
+	node = kmem_cache_zalloc(node_cache, GFP_KERNEL);
 	if (!node)
 		goto alloc_fail;
 
@@ -116,9 +116,9 @@ alloc_fail:
 	return NULL;
 }
 
-struct skiplist *skiplist_init(struct kmem_cache *lsbdd_node_cache)
+struct skiplist *skiplist_init(struct kmem_cache *node_cache)
 {
-	BUG_ON(!lsbdd_node_cache);
+	BUG_ON(!node_cache);
 	struct skiplist *sl = NULL;
 
 	sl = kzalloc(sizeof(struct skiplist), GFP_KERNEL);
@@ -127,7 +127,7 @@ struct skiplist *skiplist_init(struct kmem_cache *lsbdd_node_cache)
 
 	atomic64_set(&sl->max_lvl, 1);
 	atomic64_set(&sl->removed_stack_head, 0);
-	sl->head = node_alloc(HEAD_KEY, HEAD_VALUE, MAX_LVL, lsbdd_node_cache);
+	sl->head = node_alloc(HEAD_KEY, HEAD_VALUE, MAX_LVL, node_cache);
 
 	return sl;
 
@@ -136,9 +136,9 @@ alloc_fail:
 	return NULL;
 }
 
-void skiplist_free(struct skiplist *sl, struct kmem_cache *lsbdd_node_cache, struct kmem_cache *lsbdd_value_cache)
+void skiplist_free(struct skiplist *sl, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
 {
-	BUG_ON(!lsbdd_value_cache || !lsbdd_node_cache || !sl);
+	BUG_ON(!value_cache || !node_cache || !sl);
 
 	struct skiplist_node *node = NULL;
 	struct skiplist_node *next = NULL;
@@ -148,9 +148,9 @@ void skiplist_free(struct skiplist *sl, struct kmem_cache *lsbdd_node_cache, str
 	while (node) {
 		next = STRIP_MARK(node->next[0]);
 		if (node->value) {
-			kmem_cache_free(lsbdd_value_cache, node->value);
+			kmem_cache_free(value_cache, node->value);
 		}
-		kmem_cache_free(lsbdd_node_cache, node);
+		kmem_cache_free(node_cache, node);
 		node = next;
 	}
 
@@ -163,9 +163,9 @@ void skiplist_free(struct skiplist *sl, struct kmem_cache *lsbdd_node_cache, str
 
 		if (node->value) {
 			pr_info("Freeing removed node %p (key %lld)\n", node, node->key);
-			kmem_cache_free(lsbdd_value_cache, node->value);
+			kmem_cache_free(value_cache, node->value);
 		}
-		kmem_cache_free(lsbdd_node_cache, node);
+		kmem_cache_free(node_cache, node);
 		node = next;
 	}
 	pr_debug("Finished freeing nodes from removed stack.\n");
@@ -173,8 +173,8 @@ void skiplist_free(struct skiplist *sl, struct kmem_cache *lsbdd_node_cache, str
 	if (sl->head) {
 		pr_debug("Freeing head node %p\n", sl->head);
 		if (sl->head->value)
-			kmem_cache_free(lsbdd_value_cache, sl->head->value);
-		kmem_cache_free(lsbdd_node_cache, sl->head);
+			kmem_cache_free(value_cache, sl->head->value);
+		kmem_cache_free(node_cache, sl->head);
 		sl->head = NULL;
 	}
 
@@ -182,8 +182,8 @@ void skiplist_free(struct skiplist *sl, struct kmem_cache *lsbdd_node_cache, str
 	kfree(sl);
 	pr_debug("Skiplist cleanup finished.\n");
 
-	kmem_cache_destroy(lsbdd_node_cache);
-	pr_info("Skiplist: Destroyed lsbdd_node_cache\n");
+	kmem_cache_destroy(node_cache);
+	pr_info("Skiplist: Destroyed node_cache\n");
 }
 
 bool skiplist_is_empty(struct skiplist *sl)
@@ -202,7 +202,7 @@ bool skiplist_is_empty(struct skiplist *sl)
  * `preds` and `succs` arrays.
  */
 static struct skiplist_node *find_preds(struct skiplist_node **preds, struct skiplist_node **succs, s32 n, struct skiplist *sl,
-					sector_t key, enum unlink unlink)
+					u64 key, enum unlink unlink)
 {
 	struct skiplist_node *pred = NULL;
 	struct skiplist_node *node = NULL;
@@ -302,7 +302,7 @@ static struct skiplist_node *find_preds(struct skiplist_node **preds, struct ski
 	return NULL;
 }
 
-struct skiplist_node *skiplist_find_node(struct skiplist *sl, sector_t key)
+struct skiplist_node *skiplist_find_node(struct skiplist *sl, u64 key)
 {
 	struct skiplist_node *node = NULL;
 
@@ -317,7 +317,7 @@ struct skiplist_node *skiplist_find_node(struct skiplist *sl, sector_t key)
  * Gets last node just by iterating at the level 0.
  * If some node has mark -> remove the mark and skip it.
  */
-sector_t skiplist_last(struct skiplist *sl)
+u64 skiplist_last(struct skiplist *sl)
 {
 	BUG_ON(!sl);
 	return sl->last_key;
@@ -348,8 +348,8 @@ static void *update_node(struct skiplist_node *node, void *new_val)
 	return update_node(node, new_val); // tail call (retry)
 }
 
-struct skiplist_node *skiplist_insert(struct skiplist *sl, sector_t key, void *value, struct kmem_cache *lsbdd_node_cache,
-				      struct kmem_cache *lsbdd_value_cache)
+struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value, struct kmem_cache *node_cache,
+				      struct kmem_cache *value_cache)
 {
 	pr_debug("Skiplist(insert): key %lld skiplist %p\n", key, sl);
 	pr_debug("Skiplist(insert): new value %p\n", value);
@@ -377,7 +377,7 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, sector_t key, void *v
 		if (IS_ERR(ret_val)) {
 			if (PTR_ERR(ret_val) == -EAGAIN) {
 				pr_debug("Skiplist(insert): update_node failed CAS for key %lld, retrying insert.\n", key);
-				return skiplist_insert(sl, key, value, lsbdd_node_cache, lsbdd_value_cache); // tail call
+				return skiplist_insert(sl, key, value, node_cache, value_cache); // tail call
 			} else {
 				pr_warn("Skiplist(insert): update_node returned unexpected error %ld for key %lld\n", PTR_ERR(ret_val),
 					key);
@@ -385,14 +385,14 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, sector_t key, void *v
 			}
 		} else if (ret_val == NULL) {
 			pr_debug("Skiplist(insert): update_node returned NULL for key %lld (node likely removed), retrying insert.\n", key);
-			return skiplist_insert(sl, key, value, lsbdd_node_cache, lsbdd_value_cache); // tail call
+			return skiplist_insert(sl, key, value, node_cache, value_cache); // tail call
 		} else {
 			pr_debug("Skiplist(insert): Successfully updated node %p (key %lld). Old value was %p.\n", old_node, key, ret_val);
 
-			if (lsbdd_value_cache) {
-				kmem_cache_free(lsbdd_value_cache, ret_val);
+			if (value_cache) {
+				kmem_cache_free(value_cache, ret_val);
 			} else {
-				pr_warn("Skiplist(insert): lsbdd_value_cache is NULL, cannot free old value %p - LEAKING MEMORY\n",
+				pr_warn("Skiplist(insert): value_cache is NULL, cannot free old value %p - LEAKING MEMORY\n",
 					ret_val);
 			}
 
@@ -402,7 +402,7 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, sector_t key, void *v
 
 	pr_debug("Skiplist(insert): attempting to insert a new node between %p and %p, height %d\n", preds[0], nexts[0], n);
 
-	new_node = node_alloc(key, value, n, lsbdd_node_cache);
+	new_node = node_alloc(key, value, n, node_cache);
 	if (!(new_node && new_node->value))
 		goto mem_err;
 
@@ -427,7 +427,7 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, sector_t key, void *v
 	if (other != next) {
 		pr_debug("Skiplist(insert): failed to change pred's link: expected %zx found %zx\n", next, other);
 		kfree(new_node);
-		return skiplist_insert(sl, key, value, lsbdd_node_cache, lsbdd_value_cache); // retry
+		return skiplist_insert(sl, key, value, node_cache, value_cache); // retry
 	}
 	pr_debug("Skiplist(insert): other = %zx new_node = %p next = %zx, pred = %p\n", other, new_node, next, pred);
 	pr_debug("Skiplist(insert): successfully inserted a new node %p at the bottom level\n", new_node);
@@ -497,10 +497,10 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, sector_t key, void *v
 
 mem_err:
 	pr_warn("Failed to allocate node, retrying\n");
-	return skiplist_insert(sl, key, value, lsbdd_node_cache, lsbdd_value_cache);
+	return skiplist_insert(sl, key, value, node_cache, value_cache);
 }
 
-void skiplist_remove(struct skiplist *sl, sector_t key, struct kmem_cache *lsbdd_value_cache)
+void skiplist_remove(struct skiplist *sl, u64 key, struct kmem_cache *value_cache)
 {
 	struct skiplist_node *preds[MAX_LVL];
 	struct skiplist_node *node = NULL;
@@ -548,11 +548,11 @@ void skiplist_remove(struct skiplist *sl, sector_t key, struct kmem_cache *lsbdd
 	// unlink the node
 	find_preds(NULL, NULL, 0, sl, key, FORCE_UNLINK);
 	if (val)
-		kmem_cache_free(lsbdd_value_cache, val);
+		kmem_cache_free(value_cache, val);
 
 	return;
 }
-struct skiplist_node *skiplist_prev(struct skiplist *sl, sector_t key, sector_t *prev_key)
+struct skiplist_node *skiplist_prev(struct skiplist *sl, u64 key, u64 *prev_key)
 {
 	struct skiplist_node *pred = sl->head;
 	struct skiplist_node *node = NULL;

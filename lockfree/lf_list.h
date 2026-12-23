@@ -9,7 +9,7 @@ struct lf_list_node {
 	struct lf_list_node *next;
 	struct lf_list_node *removed_link;
 	void *value;
-	sector_t key;
+	u64 key;
 };
 
 struct lf_list {
@@ -25,40 +25,40 @@ struct lf_list {
  *
  * @return lf_list pointer on success, NULL on error
  */
-struct lf_list *lf_list_init(struct kmem_cache *lsbdd_node_cache);
+struct lf_list *lf_list_init(struct kmem_cache *node_cache);
 /**
  * Frees the memory allocated for linked list.
  *
  * @param list - pointer to general list structure
- * @param lsbdd_node_cache - node cache
- * @param lsbdd_value_cache - value (redir) cache
+ * @param node_cache - node cache
+ * @param value_cache - value (redir) cache
  *
  * @return void
  */
-void lf_list_free(struct lf_list *list, struct kmem_cache *lsbdd_node_cache, struct kmem_cache *lsbdd_value_cache);
+void lf_list_free(struct lf_list *list, struct kmem_cache *node_cache, struct kmem_cache *value_cache);
 
 /**
  * Adds element to the list in sorted (ascending) order.
  *
  * @param list - pointer to general list structure
- * @param key - LBA sector_t
- * @param value - pointer to struct (lsbdd_value_redir) with PBA and meta data
+ * @param key - key
+ * @param value - pointer to struct (value) stored under the key
  * @param list_node_cache - node cache ;)
  *
  * @return pointer to inserted node on success, NULL on error
  */
-struct lf_list_node *lf_list_add(struct lf_list *list, sector_t key, void *val, struct kmem_cache *lf_list_node_cache);
+struct lf_list_node *lf_list_add(struct lf_list *list, u64 key, void *val, struct kmem_cache *lf_list_node_cache);
 
 /* The deletion is logical and consists of setting the node mark bit to 1.
  * After logically deleting the node - it is added into removed_stack for future memory reclamation.
  * Physical deletion (memory reclamation) is handled in list_free.
  *
  * @param list - pointer to general list structure
- * @param key - LBA sector_t
+ * @param key - key
  *
  * @return true on success (if found and removed), false on error
  */
-bool lf_list_remove(struct lf_list *list, sector_t key);
+bool lf_list_remove(struct lf_list *list, u64 key);
 
 /* Looks for value val, it
  *  - returns right_node owning val (if present) or its immediately higher
@@ -74,11 +74,11 @@ bool lf_list_remove(struct lf_list *list, sector_t key);
  * from the list, yet not garbage collected.
  *
  * @param list - pointer to general list structure
- * @param key - LBA sector_t
+ * @param key - key
  * @param left_node - pointer to left_node location
  *
  * @return node on success, NULL on error
  */
-struct lf_list_node *lf_list_lookup(struct lf_list *list, sector_t key, struct lf_list_node **left_node);
+struct lf_list_node *lf_list_lookup(struct lf_list *list, u64 key, struct lf_list_node **left_node);
 
 #endif

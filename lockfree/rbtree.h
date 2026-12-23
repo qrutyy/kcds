@@ -10,7 +10,7 @@
 
 struct rbtree_node {
 	struct rb_node node;
-	sector_t key;
+	u64 key;
 	void *value;
 };
 
@@ -43,45 +43,45 @@ void rbtree_free(struct rbtree *rbt);
  * Adds key-value pair into rb tree structure.
  * For better description - see __rbtree_underlying_insert.
  *
- * @param key - LBA sector
- * @param value -  pointer to structure (lsbdd_value_redir) with PBA and meta data
+ * @param key - key
+ * @param value -  pointer to structure (value) stored under the key
  *
  * @return void
  */
-void rbtree_add(struct rbtree *rbt, sector_t key, void *value);
+void rbtree_add(struct rbtree *rbt, u64 key, void *value);
 
 /**
  * Removes the node from the rb tree structure.
  *
  * @param rbt - rb tree structure
- * @param key - LBA sector
+ * @param key - key
  *
  * @return void
  * !Note: in case of successfull remove - deallocates the mem.
  */
-void rbtree_remove(struct rbtree *rbt, sector_t key);
+void rbtree_remove(struct rbtree *rbt, u64 key);
 
 /**
  * Searches for node in general rb tree structure.
  * For better description - see __rbtree_underlying_search.
  *
  * @param rbt - rb tree structure
- * @param key - LBA sector.
+ * @param key - key.
  *
  * @return node on success, NULL on fail
  */
-struct rbtree_node *rbtree_find_node(struct rbtree *rbt, sector_t key);
+struct rbtree_node *rbtree_find_node(struct rbtree *rbt, u64 key);
 
 /**
  * Searches for node with greatest key smaller then provided one.
  *
  * @param rbt - rb tree structure
- * @param key - LBA sector
+ * @param key - key
  * @param prev_key - pointer to prev_key mem
  *
  * @return NULL on fail, node on success
  */
-struct rbtree_node *rbtree_prev(struct rbtree *rbt, sector_t key, sector_t *prev_key);
+struct rbtree_node *rbtree_prev(struct rbtree *rbt, u64 key, u64 *prev_key);
 
 /**
  * Simply gets the last node by iterating the right side of the tree.

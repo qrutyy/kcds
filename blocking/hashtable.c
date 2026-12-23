@@ -4,9 +4,9 @@
 #include "hashtable.h"
 #include <linux/slab.h>
 
-struct hashtable *hashtable_init(struct kmem_cache *lsbdd_node_cache)
+struct hashtable *hashtable_init(struct kmem_cache *node_cache)
 {
-	BUG_ON(!lsbdd_node_cache);
+	BUG_ON(!node_cache);
 
 	struct hashtable *hash_table = NULL;
 	struct hash_el *last_hel = NULL;
@@ -21,9 +21,9 @@ struct hashtable *hashtable_init(struct kmem_cache *lsbdd_node_cache)
 	return hash_table;
 }
 
-struct hash_el *hashtable_insert(struct hashtable *ht, sector_t key, void *value, struct kmem_cache *lsbdd_node_cache, struct kmem_cache *lsbdd_value_cache)
+struct hash_el *hashtable_insert(struct hashtable *ht, u64 key, void *value, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
 {
-	BUG_ON(!ht || !lsbdd_node_cache || !lsbdd_value_cache);
+	BUG_ON(!ht || !node_cache || !value_cache);
 
 	struct hash_el *el = NULL;
 
@@ -44,10 +44,10 @@ struct hash_el *hashtable_insert(struct hashtable *ht, sector_t key, void *value
 	return el;
 }
 
-void hashtable_free(struct hashtable *ht, struct kmem_cache *lsbdd_node_cache, struct kmem_cache *lsbdd_value_cache)
+void hashtable_free(struct hashtable *ht, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
 {
 	// TODO: fix deallocation
-	BUG_ON(!ht || !lsbdd_node_cache || !lsbdd_value_cache);
+	BUG_ON(!ht || !node_cache || !value_cache);
 
 	s32 bckt_iter = 0;
 	struct hash_el *el = NULL;
@@ -63,7 +63,7 @@ void hashtable_free(struct hashtable *ht, struct kmem_cache *lsbdd_node_cache, s
 	kfree(ht);
 }
 
-struct hash_el *hashtable_find_node(struct hashtable *ht, sector_t key)
+struct hash_el *hashtable_find_node(struct hashtable *ht, u64 key)
 {
 	BUG_ON(!ht);
 
@@ -78,7 +78,7 @@ struct hash_el *hashtable_find_node(struct hashtable *ht, sector_t key)
 	return NULL;
 }
 
-struct hash_el *hashtable_prev(struct hashtable *ht, sector_t key, sector_t *prev_key)
+struct hash_el *hashtable_prev(struct hashtable *ht, u64 key, u64 *prev_key)
 {
 	BUG_ON(!ht);
 
@@ -107,9 +107,9 @@ struct hash_el *hashtable_prev(struct hashtable *ht, sector_t key, sector_t *pre
 	return prev_max_node;
 }
 
-void hashtable_remove(struct hashtable *ht, sector_t key, struct kmem_cache *lsbdd_value_cache)
+void hashtable_remove(struct hashtable *ht, u64 key, struct kmem_cache *value_cache)
 {
-	BUG_ON(!ht || !lsbdd_value_cache);
+	BUG_ON(!ht || !value_cache);
 
 	struct hlist_node *ht_node = NULL;
 

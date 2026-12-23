@@ -70,7 +70,7 @@ static void *bval(struct btree_geo *geo, unsigned long *node, s32 n)
 	return (void *)node[geo->no_longs + n];
 }
 
-sector_t btree_last_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key)
+u64 btree_last_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key)
 {
 	s32 height = head->height;
 	unsigned long *node = head->node;

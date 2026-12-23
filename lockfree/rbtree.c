@@ -15,7 +15,7 @@
 #include <linux/types.h>
 #include "rbtree.h"
 
-static struct rbtree_node *create_rbtree_node(sector_t key, void **value)
+static struct rbtree_node *create_rbtree_node(u64 key, void **value)
 {
 	struct rbtree_node *node = NULL;
 
@@ -35,7 +35,7 @@ static void free_rbtree_node(struct rbtree_node *node)
 	kfree(node);
 }
 
-static s32 compare_keys(sector_t lkey, sector_t rkey)
+static s32 compare_keys(u64 lkey, u64 rkey)
 {
 	if (!(lkey && rkey))
 		return -2;
@@ -43,7 +43,7 @@ static s32 compare_keys(sector_t lkey, sector_t rkey)
 	return lkey < rkey ? -1 : (lkey == rkey ? 0 : 1);
 }
 
-static struct rbtree_node *__rbtree_underlying_search(struct rb_root *root, sector_t key)
+static struct rbtree_node *__rbtree_underlying_search(struct rb_root *root, u64 key)
 {
 	struct rb_node *node = NULL;
 	struct rbtree_node *data = NULL;
@@ -69,7 +69,7 @@ static struct rbtree_node *__rbtree_underlying_search(struct rb_root *root, sect
 	return NULL;
 }
 
-static s32 __rbtree_underlying_insert(struct rb_root *root, sector_t key, void *value)
+static s32 __rbtree_underlying_insert(struct rb_root *root, u64 key, void *value)
 {
 	bool overwrite = false;
 	struct rb_node **new = NULL;
@@ -137,7 +137,7 @@ void rbtree_free(struct rbtree *rbt)
 	kfree(rbt);
 }
 
-void rbtree_remove(struct rbtree *rbt, sector_t key)
+void rbtree_remove(struct rbtree *rbt, u64 key)
 {
 	struct rbtree_node *data = NULL;
 
@@ -151,13 +151,13 @@ void rbtree_remove(struct rbtree *rbt, sector_t key)
 	rbt->node_num--;
 }
 
-void rbtree_add(struct rbtree *rbt, sector_t key, void *value)
+void rbtree_add(struct rbtree *rbt, u64 key, void *value)
 {
 	__rbtree_underlying_insert(&(rbt->root), key, value);
 	rbt->node_num++;
 }
 
-struct rbtree_node *rbtree_find_node(struct rbtree *rbt, sector_t key)
+struct rbtree_node *rbtree_find_node(struct rbtree *rbt, u64 key)
 {
 	struct rbtree_node *target = NULL;
 
@@ -192,7 +192,7 @@ struct rbtree_node *rbtree_last(struct rbtree *rbt)
 	return container_of(node, struct rbtree_node, node);
 }
 
-struct rbtree_node *rbtree_prev(struct rbtree *rbt, sector_t key, sector_t *prev_key)
+struct rbtree_node *rbtree_prev(struct rbtree *rbt, u64 key, u64 *prev_key)
 {
 	struct rbtree_node *curr = NULL;
 	struct rb_root root = rbt->root;

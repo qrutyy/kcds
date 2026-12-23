@@ -3,8 +3,8 @@
 /*
  * KUnit suite of the EBR hash table (ht_ebr), for both back-ends: ht=ebr
  * (limbo lists per participant) and ht=ebr+ (limbo lists shared by the
- * table, LSV_HT_EBR_GLOBAL). Where the two must behave differently, a case
- * says what each one must do. Table operations run on lsv_shard_wq workers, the
+ * table, KCDS_HT_EBR_GLOBAL). Where the two must behave differently, a case
+ * says what each one must do. Table operations run on kcds_shard_wq workers, the
  * participants of the table; the test thread only queues them.
  *
  * The interface itself is covered by the shared suites (ht_tests/), which run
@@ -32,7 +32,7 @@
 #include "wq/wq.h"
 #include "lockfree/ht_ebr/ht_ebr.h"
 #include "lockfree/ht_ebr/ebr.h"
-#include "lockfree/ht_ebr/tests/include_static/__static_kunit_lsv_ht.h"
+#include "lockfree/ht_ebr/tests/include_static/__static_kunit_kcds_ht.h"
 
 #define EBR_TEST_WAIT_MS	30000
 #define EBR_TEST_KEYS		256
@@ -41,23 +41,23 @@
 #define EBR_TEST_TABLE_SIZE	(64 * 1024)
 #define EBR_TEST_QUARANTINE_MAX	(64 * 1024)
 
-#ifdef LSV_HT_EBR_GLOBAL
+#ifdef KCDS_HT_EBR_GLOBAL
 #define EBR_TEST_SHARED_LIMBO	true
 #else
 #define EBR_TEST_SHARED_LIMBO	false
 #endif
 
 struct ebr_test_cell {
-	struct lsv_lf_list_node node;
+	struct kcds_lf_list_node node;
 	struct list_head qlink;
 	bool freed;
 };
 
 struct ebr_test_ctx {
 	struct kunit *test;
-	struct lsv_shard_wq *wq;
+	struct kcds_shard_wq *wq;
 	unsigned int worker_cnt;
-	struct lsv_ht *ht;
+	struct kcds_ht *ht;
 
 	/* cells handed out by node_alloc() and not given back */
 	atomic_t nodes_live;
@@ -90,7 +90,7 @@ struct ebr_test_job;
 typedef void (*ebr_test_job_fn_t)(struct ebr_test_job *job);
 
 struct ebr_test_job {
-	struct lsv_shard_wq_work wq_ctx;
+	struct kcds_shard_wq_work wq_ctx;
 	struct ebr_test_ctx *ctx;
 	ebr_test_job_fn_t fn;
 	struct completion done;
@@ -103,12 +103,12 @@ struct ebr_test_job {
 
 static struct ebr_test_ctx *g_ebr_test_ctx;
 
-static struct ebr_test_cell *ebr_test_cell_of(struct lsv_lf_list_node *node)
+static struct ebr_test_cell *ebr_test_cell_of(struct kcds_lf_list_node *node)
 {
 	return container_of(node, struct ebr_test_cell, node);
 }
 
-static struct lsv_lf_list_node *ebr_test_node_alloc(u64 key, void *priv)
+static struct kcds_lf_list_node *ebr_test_node_alloc(u64 key, void *priv)
 {
 	struct ebr_test_ctx *ctx = priv;
 	struct ebr_test_cell *cell;
@@ -132,7 +132,7 @@ static struct lsv_lf_list_node *ebr_test_node_alloc(u64 key, void *priv)
 	return &cell->node;
 }
 
-static void ebr_test_node_dealloc(struct lsv_lf_list_node *node, void *priv)
+static void ebr_test_node_dealloc(struct kcds_lf_list_node *node, void *priv)
 {
 	struct ebr_test_ctx *ctx = priv;
 	struct ebr_test_cell *cell = ebr_test_cell_of(node);
@@ -156,12 +156,12 @@ static void ebr_test_node_dealloc(struct lsv_lf_list_node *node, void *priv)
 	atomic_inc(&ctx->nodes_freed);
 }
 
-static const struct lsv_lf_list_ops g_ebr_test_ops = {
+static const struct kcds_lf_list_ops g_ebr_test_ops = {
 	.node_alloc = ebr_test_node_alloc,
 	.node_dealloc = ebr_test_node_dealloc,
 };
 
-static void ebr_test_cell_check(struct lsv_lf_list_node *node)
+static void ebr_test_cell_check(struct kcds_lf_list_node *node)
 {
 	struct ebr_test_ctx *ctx = READ_ONCE(g_ebr_test_ctx);
 	struct ebr_test_cell *cell = ebr_test_cell_of(node);
@@ -179,8 +179,8 @@ static void ebr_test_cell_check(struct lsv_lf_list_node *node)
 	}
 }
 
-/* g_lsv_ht_ebr_scanned: parks the first advance after the case arms it. */
-static void ebr_test_scanned(struct lsv_ht *ht, u64 e)
+/* g_kcds_ht_ebr_scanned: parks the first advance after the case arms it. */
+static void ebr_test_scanned(struct kcds_ht *ht, u64 e)
 {
 	struct ebr_test_ctx *ctx = READ_ONCE(g_ebr_test_ctx);
 
@@ -192,7 +192,7 @@ static void ebr_test_scanned(struct lsv_ht *ht, u64 e)
 	wait_for_completion(&ctx->scan_release);
 }
 
-static void ebr_test_job_run(struct lsv_shard_wq_work *wq_ctx)
+static void ebr_test_job_run(struct kcds_shard_wq_work *wq_ctx)
 {
 	struct ebr_test_job *job = container_of(wq_ctx, struct ebr_test_job, wq_ctx);
 	struct ebr_test_ctx *ctx = job->ctx;
@@ -202,14 +202,14 @@ static void ebr_test_job_run(struct lsv_shard_wq_work *wq_ctx)
 	atomic_dec(&ctx->jobs_running);
 }
 
-static struct lsv_shard_wq_worker *ebr_test_worker(struct ebr_test_ctx *ctx, unsigned int i)
+static struct kcds_shard_wq_worker *ebr_test_worker(struct ebr_test_ctx *ctx, unsigned int i)
 {
-	return lsv_shard_wq_map(ctx->wq, NULL, cpumask_nth(i, cpu_online_mask));
+	return kcds_shard_wq_map(ctx->wq, NULL, cpumask_nth(i, cpu_online_mask));
 }
 
 static unsigned int ebr_test_tid(struct ebr_test_ctx *ctx, unsigned int i)
 {
-	return lsv_shard_wq_worker_id(ebr_test_worker(ctx, i));
+	return kcds_shard_wq_worker_id(ebr_test_worker(ctx, i));
 }
 
 static struct ebr_test_job *ebr_test_job_start(struct ebr_test_ctx *ctx, unsigned int worker,
@@ -224,9 +224,9 @@ static struct ebr_test_job *ebr_test_job_start(struct ebr_test_ctx *ctx, unsigne
 	job->cnt = cnt;
 	prandom_seed_state(&job->rnd, get_random_u64());
 	init_completion(&job->done);
-	lsv_shard_wq_init_work(&job->wq_ctx, ebr_test_job_run);
+	kcds_shard_wq_init_work(&job->wq_ctx, ebr_test_job_run);
 	atomic_inc(&ctx->jobs_running);
-	lsv_shard_wq_queue_work_by_id(lsv_shard_wq_worker_id(ebr_test_worker(ctx, worker)),
+	kcds_shard_wq_queue_work_by_id(kcds_shard_wq_worker_id(ebr_test_worker(ctx, worker)),
 				       &job->wq_ctx);
 
 	return job;
@@ -266,7 +266,7 @@ static void ebr_test_insert_fn(struct ebr_test_job *job)
 	u64 key;
 
 	for (key = job->key; key < job->key + job->cnt; key++) {
-		value = lsv_ht_insert_or_inc_ref(job->ctx->ht, key, &is_new);
+		value = kcds_ht_insert_or_inc_ref(job->ctx->ht, key, &is_new);
 		if (!value)
 			continue;
 		if (value != (void *)(uintptr_t)key)
@@ -282,7 +282,7 @@ static void ebr_test_find_fn(struct ebr_test_job *job)
 	u64 key;
 
 	for (key = job->key; key < job->key + job->cnt; key++) {
-		value = lsv_ht_find_value(job->ctx->ht, key);
+		value = kcds_ht_find_value(job->ctx->ht, key);
 		if (!value)
 			continue;
 		if (value != (void *)(uintptr_t)key)
@@ -297,7 +297,7 @@ static void ebr_test_remove_fn(struct ebr_test_job *job)
 	u64 key;
 
 	for (key = job->key; key < job->key + job->cnt; key++)
-		job->result += lsv_ht_remove(job->ctx->ht, key);
+		job->result += kcds_ht_remove(job->ctx->ht, key);
 }
 
 /* |cnt| lookups of a key that is not there: operations that retire nothing. */
@@ -306,13 +306,13 @@ static void ebr_test_idle_fn(struct ebr_test_job *job)
 	u64 i;
 
 	for (i = 0; i < job->cnt; i++)
-		(void)lsv_ht_find_value(job->ctx->ht, job->key);
+		(void)kcds_ht_find_value(job->ctx->ht, job->key);
 }
 
 static void ebr_test_stress_fn(struct ebr_test_job *job)
 {
 	unsigned long deadline = jiffies + msecs_to_jiffies(EBR_TEST_STRESS_MS);
-	struct lsv_ht *ht = job->ctx->ht;
+	struct kcds_ht *ht = job->ctx->ht;
 	bool is_new;
 	void *value;
 	u64 key;
@@ -322,14 +322,14 @@ static void ebr_test_stress_fn(struct ebr_test_job *job)
 
 		switch (prandom_u32_state(&job->rnd) % 3) {
 		case 0:
-			value = lsv_ht_insert_or_inc_ref(ht, key, &is_new);
+			value = kcds_ht_insert_or_inc_ref(ht, key, &is_new);
 			break;
 		case 1:
-			value = lsv_ht_find_value(ht, key);
+			value = kcds_ht_find_value(ht, key);
 			break;
 		default:
 			value = NULL;
-			lsv_ht_remove(ht, key);
+			kcds_ht_remove(ht, key);
 			break;
 		}
 
@@ -341,10 +341,10 @@ static void ebr_test_stress_fn(struct ebr_test_job *job)
 
 static void ebr_test_create_table(struct ebr_test_ctx *ctx, int cells)
 {
-	struct lsv_ht *ht;
+	struct kcds_ht *ht;
 
 	atomic_set(&ctx->nodes_max, cells);
-	ht = lsv_ht_alloc_and_init(EBR_TEST_TABLE_SIZE, ctx, &g_ebr_test_ops);
+	ht = kcds_ht_alloc_and_init(EBR_TEST_TABLE_SIZE, ctx, &g_ebr_test_ops);
 	KUNIT_ASSERT_NOT_ERR_OR_NULL(ctx->test, ht);
 	ctx->ht = ht;
 }
@@ -356,7 +356,7 @@ static void ebr_test_need_workers(struct ebr_test_ctx *ctx, unsigned int cnt)
 }
 
 /* Inserted keys are found with their values, removed ones are gone. */
-static void LSV_KTEST(ebr_basic)(struct kunit *test)
+static void KCDS_KTEST(ebr_basic)(struct kunit *test)
 {
 	struct ebr_test_ctx *ctx = test->priv;
 
@@ -369,36 +369,36 @@ static void LSV_KTEST(ebr_basic)(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), EBR_TEST_KEYS);
 	KUNIT_EXPECT_EQ(test, ebr_test_run(ctx, 0, ebr_test_find_fn, 1, EBR_TEST_KEYS),
 			EBR_TEST_KEYS);
-	KUNIT_EXPECT_EQ(test, lsv_ht_entry_cnt(ctx->ht), EBR_TEST_KEYS);
+	KUNIT_EXPECT_EQ(test, kcds_ht_entry_cnt(ctx->ht), EBR_TEST_KEYS);
 
 	KUNIT_EXPECT_EQ(test, ebr_test_run(ctx, 0, ebr_test_remove_fn, 1, EBR_TEST_KEYS),
 			EBR_TEST_KEYS);
 	KUNIT_EXPECT_EQ(test, ebr_test_run(ctx, 0, ebr_test_find_fn, 1, EBR_TEST_KEYS), 0);
 	KUNIT_EXPECT_EQ(test, ebr_test_run(ctx, 0, ebr_test_remove_fn, 1, EBR_TEST_KEYS), 0);
-	KUNIT_EXPECT_TRUE(test, lsv_ht_is_empty(ctx->ht));
+	KUNIT_EXPECT_TRUE(test, kcds_ht_is_empty(ctx->ht));
 }
 
 /*
  * With nobody else in the table, a lone participant moves the epoch on by
  * itself and gets every cell it retired back.
  */
-static void LSV_KTEST(ebr_reclaim_alone)(struct kunit *test)
+static void KCDS_KTEST(ebr_reclaim_alone)(struct kunit *test)
 {
 	struct ebr_test_ctx *ctx = test->priv;
 	unsigned int tid = ebr_test_tid(ctx, 0);
 	u64 epoch;
 
 	ebr_test_create_table(ctx, EBR_TEST_KEYS);
-	epoch = lsv_ht_epoch(ctx->ht);
+	epoch = kcds_ht_epoch(ctx->ht);
 
 	ebr_test_run(ctx, 0, ebr_test_insert_fn, 1, EBR_TEST_KEYS);
 	ebr_test_run(ctx, 0, ebr_test_remove_fn, 1, EBR_TEST_KEYS);
-	ebr_test_run(ctx, 0, ebr_test_idle_fn, EBR_TEST_KEYS + 1, 2 * LSV_EBR_ADVANCE_FREQ);
+	ebr_test_run(ctx, 0, ebr_test_idle_fn, EBR_TEST_KEYS + 1, 2 * KCDS_EBR_ADVANCE_FREQ);
 
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), EBR_TEST_KEYS);
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), 0);
 	KUNIT_EXPECT_EQ(test, ht_ebr_limbo_total(ctx->ht), 0);
-	KUNIT_EXPECT_GE(test, lsv_ht_epoch(ctx->ht), epoch + 2);
+	KUNIT_EXPECT_GE(test, kcds_ht_epoch(ctx->ht), epoch + 2);
 	KUNIT_EXPECT_FALSE(test, ht_ebr_is_active(ctx->ht, tid));
 }
 
@@ -407,7 +407,7 @@ static void LSV_KTEST(ebr_reclaim_alone)(struct kunit *test)
  * advance gets past it, nothing retired from then on is freed -- the cell it
  * stands on least of all -- and everything is once it moves on.
  */
-static void LSV_KTEST(ebr_stalled_reader)(struct kunit *test)
+static void KCDS_KTEST(ebr_stalled_reader)(struct kunit *test)
 {
 	struct ebr_test_ctx *ctx = test->priv;
 	const u64 park_key = EBR_TEST_KEYS + 1;
@@ -424,23 +424,23 @@ static void LSV_KTEST(ebr_stalled_reader)(struct kunit *test)
 	reader = ebr_test_job_start(ctx, 0, ebr_test_find_fn, park_key, 1);
 	ebr_test_wait_for(ctx, &ctx->parked);
 	KUNIT_EXPECT_TRUE(test, ht_ebr_is_active(ctx->ht, ebr_test_tid(ctx, 0)));
-	epoch = lsv_ht_epoch(ctx->ht);
+	epoch = kcds_ht_epoch(ctx->ht);
 
 	/* the cell under the reader goes too */
 	KUNIT_EXPECT_EQ(test, ebr_test_run(ctx, 1, ebr_test_remove_fn, 1, EBR_TEST_KEYS + 1),
 			EBR_TEST_KEYS + 1);
-	ebr_test_run(ctx, 1, ebr_test_idle_fn, park_key + 1, 4 * LSV_EBR_ADVANCE_FREQ);
+	ebr_test_run(ctx, 1, ebr_test_idle_fn, park_key + 1, 4 * KCDS_EBR_ADVANCE_FREQ);
 
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), 0);
 	KUNIT_EXPECT_FALSE(test, READ_ONCE(ctx->held->freed));
-	KUNIT_EXPECT_LE(test, lsv_ht_epoch(ctx->ht), epoch + 1);
+	KUNIT_EXPECT_LE(test, kcds_ht_epoch(ctx->ht), epoch + 1);
 
 	complete(&ctx->release);
 	ebr_test_job_wait(reader);
 
 	/* the reader may have unlinked, and retired, a cell on its way back */
-	ebr_test_run(ctx, 0, ebr_test_idle_fn, park_key + 1, 4 * LSV_EBR_ADVANCE_FREQ);
-	ebr_test_run(ctx, 1, ebr_test_idle_fn, park_key + 1, 4 * LSV_EBR_ADVANCE_FREQ);
+	ebr_test_run(ctx, 0, ebr_test_idle_fn, park_key + 1, 4 * KCDS_EBR_ADVANCE_FREQ);
+	ebr_test_run(ctx, 1, ebr_test_idle_fn, park_key + 1, 4 * KCDS_EBR_ADVANCE_FREQ);
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), EBR_TEST_KEYS + 1);
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), 0);
 }
@@ -453,11 +453,11 @@ static void LSV_KTEST(ebr_stalled_reader)(struct kunit *test)
  *             else may free them, however far the epoch has gone.
  *   ht=ebr+  the advances of the other participant free them.
  */
-static void LSV_KTEST(ebr_idle_participant_garbage)(struct kunit *test)
+static void KCDS_KTEST(ebr_idle_participant_garbage)(struct kunit *test)
 {
 	struct ebr_test_ctx *ctx = test->priv;
 	/* few enough operations for the idle participant not to advance itself */
-	const long cnt = LSV_EBR_ADVANCE_FREQ / 4;
+	const long cnt = KCDS_EBR_ADVANCE_FREQ / 4;
 	u64 epoch;
 
 	ebr_test_need_workers(ctx, 2);
@@ -466,10 +466,10 @@ static void LSV_KTEST(ebr_idle_participant_garbage)(struct kunit *test)
 	ebr_test_run(ctx, 0, ebr_test_insert_fn, 1, cnt);
 	KUNIT_ASSERT_EQ(test, ebr_test_run(ctx, 0, ebr_test_remove_fn, 1, cnt), cnt);
 	KUNIT_ASSERT_EQ(test, ht_ebr_limbo_total(ctx->ht), cnt);
-	epoch = lsv_ht_epoch(ctx->ht);
+	epoch = kcds_ht_epoch(ctx->ht);
 
-	ebr_test_run(ctx, 1, ebr_test_idle_fn, cnt + 1, 4 * LSV_EBR_ADVANCE_FREQ);
-	KUNIT_EXPECT_GE(test, lsv_ht_epoch(ctx->ht), epoch + 2);
+	ebr_test_run(ctx, 1, ebr_test_idle_fn, cnt + 1, 4 * KCDS_EBR_ADVANCE_FREQ);
+	KUNIT_EXPECT_GE(test, kcds_ht_epoch(ctx->ht), epoch + 2);
 
 	if (EBR_TEST_SHARED_LIMBO) {
 		KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), cnt);
@@ -491,10 +491,10 @@ static void LSV_KTEST(ebr_idle_participant_garbage)(struct kunit *test)
  *   ht=ebr+  the insertion advances the epoch twice, frees the cells
  *             itself, and gets one at once.
  */
-static void LSV_KTEST(ebr_out_of_cells)(struct kunit *test)
+static void KCDS_KTEST(ebr_out_of_cells)(struct kunit *test)
 {
 	struct ebr_test_ctx *ctx = test->priv;
-	const long cnt = LSV_EBR_ADVANCE_FREQ / 4;
+	const long cnt = KCDS_EBR_ADVANCE_FREQ / 4;
 	unsigned long deadline;
 	long got;
 
@@ -541,7 +541,7 @@ static void LSV_KTEST(ebr_out_of_cells)(struct kunit *test)
  * Either way, nothing may be freed while the reader stands where it does:
  * the epoch cannot get past X + 1 meanwhile.
  */
-static void LSV_KTEST(ebr_stale_advancer)(struct kunit *test)
+static void KCDS_KTEST(ebr_stale_advancer)(struct kunit *test)
 {
 	struct ebr_test_ctx *ctx = test->priv;
 	const u64 park_key = 1;
@@ -559,27 +559,27 @@ static void LSV_KTEST(ebr_stale_advancer)(struct kunit *test)
 	/* a fresh participant: its first scan comes with its first paced attempt */
 	atomic_set(&ctx->scan_armed, 1);
 	advancer = ebr_test_job_start(ctx, 0, ebr_test_idle_fn, EBR_TEST_KEYS + 1,
-				      LSV_EBR_ADVANCE_FREQ);
+				      KCDS_EBR_ADVANCE_FREQ);
 	ebr_test_wait_for(ctx, &ctx->scan_parked);
 	stale = ctx->scan_epoch;
-	want = (stale + 2) % LSV_EBR_NR_EPOCHS;
+	want = (stale + 2) % KCDS_EBR_NR_EPOCHS;
 
 	for (rounds = 0; rounds < 16; rounds++) {
-		e = lsv_ht_epoch(ctx->ht);
-		if (e > stale && e % LSV_EBR_NR_EPOCHS == want)
+		e = kcds_ht_epoch(ctx->ht);
+		if (e > stale && e % KCDS_EBR_NR_EPOCHS == want)
 			break;
-		ebr_test_run(ctx, 1, ebr_test_idle_fn, EBR_TEST_KEYS + 1, LSV_EBR_ADVANCE_FREQ);
+		ebr_test_run(ctx, 1, ebr_test_idle_fn, EBR_TEST_KEYS + 1, KCDS_EBR_ADVANCE_FREQ);
 	}
-	e = lsv_ht_epoch(ctx->ht);
+	e = kcds_ht_epoch(ctx->ht);
 	KUNIT_ASSERT_GT(test, e, stale);
-	KUNIT_ASSERT_EQ(test, e % LSV_EBR_NR_EPOCHS, want);
+	KUNIT_ASSERT_EQ(test, e % KCDS_EBR_NR_EPOCHS, want);
 
 	/* a reader in X, on the cell of the first key */
 	ctx->park_key = park_key;
 	atomic_set(&ctx->park_armed, 1);
 	reader = ebr_test_job_start(ctx, 2, ebr_test_find_fn, park_key, 1);
 	ebr_test_wait_for(ctx, &ctx->parked);
-	KUNIT_ASSERT_EQ(test, lsv_ht_epoch(ctx->ht), e);
+	KUNIT_ASSERT_EQ(test, kcds_ht_epoch(ctx->ht), e);
 
 	/* retired in X: the very first removal, before any attempt to advance */
 	KUNIT_EXPECT_EQ(test, ebr_test_run(ctx, 1, ebr_test_remove_fn, 1, EBR_TEST_KEYS / 2),
@@ -589,9 +589,9 @@ static void LSV_KTEST(ebr_stale_advancer)(struct kunit *test)
 	ebr_test_job_wait(advancer);
 
 	/* more attempts to advance, none of which may get past the reader */
-	ebr_test_run(ctx, 1, ebr_test_idle_fn, EBR_TEST_KEYS + 1, 4 * LSV_EBR_ADVANCE_FREQ);
+	ebr_test_run(ctx, 1, ebr_test_idle_fn, EBR_TEST_KEYS + 1, 4 * KCDS_EBR_ADVANCE_FREQ);
 
-	KUNIT_EXPECT_LE(test, lsv_ht_epoch(ctx->ht), e + 1);
+	KUNIT_EXPECT_LE(test, kcds_ht_epoch(ctx->ht), e + 1);
 	KUNIT_EXPECT_FALSE(test, READ_ONCE(ctx->held->freed));
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), 0);
 
@@ -600,7 +600,7 @@ static void LSV_KTEST(ebr_stale_advancer)(struct kunit *test)
 }
 
 /* Every worker at once on a few keys: no walk ever reaches a freed cell. */
-static void LSV_KTEST(ebr_stress)(struct kunit *test)
+static void KCDS_KTEST(ebr_stress)(struct kunit *test)
 {
 	struct ebr_test_ctx *ctx = test->priv;
 	struct ebr_test_job **jobs;
@@ -621,7 +621,7 @@ static void LSV_KTEST(ebr_stress)(struct kunit *test)
 	}
 
 	KUNIT_EXPECT_GT(test, atomic_read(&ctx->nodes_freed), 0);
-	KUNIT_EXPECT_LE(test, lsv_ht_entry_cnt(ctx->ht), EBR_TEST_STRESS_KEYS);
+	KUNIT_EXPECT_LE(test, kcds_ht_entry_cnt(ctx->ht), EBR_TEST_STRESS_KEYS);
 }
 
 static int ebr_test_init(struct kunit *test)
@@ -640,11 +640,11 @@ static int ebr_test_init(struct kunit *test)
 	init_completion(&ctx->scan_parked);
 	init_completion(&ctx->scan_release);
 	/* no key is the tail sentinel's: nothing parks until a case says so */
-	ctx->park_key = LSV_HT_KEY_TAIL_SENTINEL;
+	ctx->park_key = KCDS_HT_KEY_TAIL_SENTINEL;
 	test->priv = ctx;
 
 	/* the workers come first: a table counts only those made before it */
-	ctx->wq = lsv_shard_wq_create(0, cpu_online_mask, "kunit-ebr");
+	ctx->wq = kcds_shard_wq_create(0, cpu_online_mask, "kunit-ebr");
 	if (IS_ERR(ctx->wq)) {
 		int rc = PTR_ERR(ctx->wq);
 
@@ -654,8 +654,8 @@ static int ebr_test_init(struct kunit *test)
 	ctx->worker_cnt = num_online_cpus();
 
 	WRITE_ONCE(g_ebr_test_ctx, ctx);
-	WRITE_ONCE(g_lsv_ht_kunit_cell_check, ebr_test_cell_check);
-	WRITE_ONCE(g_lsv_ht_ebr_scanned, ebr_test_scanned);
+	WRITE_ONCE(g_kcds_ht_kunit_cell_check, ebr_test_cell_check);
+	WRITE_ONCE(g_kcds_ht_ebr_scanned, ebr_test_scanned);
 
 	return 0;
 }
@@ -683,12 +683,12 @@ static void ebr_test_exit(struct kunit *test)
 	while (ctx->ht && ht_kunit_reclaim_requests_pending(ctx->ht) &&
 	       time_before(jiffies, deadline))
 		usleep_range(1000, 2000);
-	lsv_ht_free(ctx->ht);
+	kcds_ht_free(ctx->ht);
 
 	if (ctx->wq)
-		lsv_shard_wq_destroy(ctx->wq);
-	WRITE_ONCE(g_lsv_ht_ebr_scanned, NULL);
-	WRITE_ONCE(g_lsv_ht_kunit_cell_check, NULL);
+		kcds_shard_wq_destroy(ctx->wq);
+	WRITE_ONCE(g_kcds_ht_ebr_scanned, NULL);
+	WRITE_ONCE(g_kcds_ht_kunit_cell_check, NULL);
 	WRITE_ONCE(g_ebr_test_ctx, NULL);
 
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), 0);
@@ -698,26 +698,26 @@ static void ebr_test_exit(struct kunit *test)
 		kfree(cell);
 }
 
-static struct kunit_case g_lsv_ht_ebr_cases[] = {
-	LSV_KUNIT_CASE(ebr_basic),
-	LSV_KUNIT_CASE(ebr_reclaim_alone),
-	LSV_KUNIT_CASE(ebr_stalled_reader),
-	LSV_KUNIT_CASE(ebr_idle_participant_garbage),
-	LSV_KUNIT_CASE(ebr_out_of_cells),
-	LSV_KUNIT_CASE(ebr_stale_advancer),
-	LSV_KUNIT_CASE_SLOW(ebr_stress),
+static struct kunit_case g_kcds_ht_ebr_cases[] = {
+	KCDS_KUNIT_CASE(ebr_basic),
+	KCDS_KUNIT_CASE(ebr_reclaim_alone),
+	KCDS_KUNIT_CASE(ebr_stalled_reader),
+	KCDS_KUNIT_CASE(ebr_idle_participant_garbage),
+	KCDS_KUNIT_CASE(ebr_out_of_cells),
+	KCDS_KUNIT_CASE(ebr_stale_advancer),
+	KCDS_KUNIT_CASE_SLOW(ebr_stress),
 	{}
 };
 
-static struct kunit_suite g_lsv_ht_ebr_suite = {
-#ifdef LSV_HT_EBR_GLOBAL
-	.name = "lsv_ht_ebr_global",
+static struct kunit_suite g_kcds_ht_ebr_suite = {
+#ifdef KCDS_HT_EBR_GLOBAL
+	.name = "kcds_ht_ebr_global",
 #else
-	.name = "lsv_ht_ebr_local",
+	.name = "kcds_ht_ebr_local",
 #endif
 	.init = ebr_test_init,
 	.exit = ebr_test_exit,
-	.test_cases = g_lsv_ht_ebr_cases,
+	.test_cases = g_kcds_ht_ebr_cases,
 };
 
-kunit_test_suites(&g_lsv_ht_ebr_suite);
+kunit_test_suites(&g_kcds_ht_ebr_suite);

@@ -9,35 +9,35 @@
 
 #include "wq/shard_wq.h"
 #include "debra.h"
-#include "tests/include_static/__static_kunit_lsv_ht.h"
+#include "tests/include_static/__static_kunit_kcds_ht.h"
 
-static void debra_rotate_and_reclaim(struct lsv_debra_state *debra,
-				     struct lsv_debra_local_rec *loc);
+static void debra_rotate_and_reclaim(struct kcds_debra_state *debra,
+				     struct kcds_debra_local_rec *loc);
 
 
 static inline bool debra_local_rec_epoch_matches_global(u64 global_epoch, u64 worker_epoch)
 {
-	return global_epoch == lsv_debra_state_epoch(worker_epoch);
+	return global_epoch == kcds_debra_state_epoch(worker_epoch);
 }
 
 
-static inline bool debra_can_scan_next_announcement(struct lsv_debra_global_rec *next_worker, u64 global_epoch)
+static inline bool debra_can_scan_next_announcement(struct kcds_debra_global_rec *next_worker, u64 global_epoch)
 {
 	u64 next_worker_epoch = READ_ONCE(next_worker->epoch);
-	return global_epoch == lsv_debra_state_epoch(next_worker_epoch) || !lsv_debra_state_active(next_worker_epoch);
+	return global_epoch == kcds_debra_state_epoch(next_worker_epoch) || !kcds_debra_state_active(next_worker_epoch);
 }
 
 
-static inline bool debra_can_advance_global_epoch(struct lsv_debra_local_rec *worker_rec, unsigned int threads)
+static inline bool debra_can_advance_global_epoch(struct kcds_debra_local_rec *worker_rec, unsigned int threads)
 {
-	return worker_rec->next_to_check >= threads && worker_rec->next_to_check >= LSV_INCR_THRESHOLD;
+	return worker_rec->next_to_check >= threads && worker_rec->next_to_check >= KCDS_INCR_THRESHOLD;
 }
 
 
 /**
  * Entering a critical region
  */
-void lsv_debra_leave_qstate(struct lsv_debra_state *debra, int tid)
+void kcds_debra_leave_qstate(struct kcds_debra_state *debra, int tid)
 {
 	/**
 	 * First get the current global epoch and compare it with previous announcement.
@@ -45,8 +45,8 @@ void lsv_debra_leave_qstate(struct lsv_debra_state *debra, int tid)
 	 * after that update own announcement
 	 */
 	u64 global_epoch = atomic64_read(&debra->epoch);
-	struct lsv_debra_global_rec *worker_global_rec = &debra->global[tid];
-	struct lsv_debra_local_rec *worker_local_rec = &debra->limbo_map->rec[tid];
+	struct kcds_debra_global_rec *worker_global_rec = &debra->global[tid];
+	struct kcds_debra_local_rec *worker_local_rec = &debra->limbo_map->rec[tid];
 	u64 worker_epoch = READ_ONCE(worker_global_rec->epoch);
 
 	/**
@@ -65,7 +65,7 @@ void lsv_debra_leave_qstate(struct lsv_debra_state *debra, int tid)
 	 * If all of them are either quiescent or equal to current epoch,
 	 * can try to advance global epoch.
 	 */
-	if (++worker_local_rec->operations_since_check >= LSV_CHECKS_THRESHOLD) {
+	if (++worker_local_rec->operations_since_check >= KCDS_CHECKS_THRESHOLD) {
 		worker_local_rec->operations_since_check = 0;
 		int next_inc_worker = worker_local_rec->next_to_check % debra->nr_threads;
 
@@ -76,7 +76,7 @@ void lsv_debra_leave_qstate(struct lsv_debra_state *debra, int tid)
 		}
 	}
 
-	WRITE_ONCE(debra->global[tid].epoch, lsv_debra_state_make(global_epoch));
+	WRITE_ONCE(debra->global[tid].epoch, kcds_debra_state_make(global_epoch));
 
 	/**
 	 * Need a full barrier after announcement to fix the global epoch before grabbing any pointers.
@@ -88,21 +88,21 @@ void lsv_debra_leave_qstate(struct lsv_debra_state *debra, int tid)
 /**
  * Leaving critical region
  */
-void lsv_debra_enter_qstate(struct lsv_debra_state *debra, int tid)
+void kcds_debra_enter_qstate(struct kcds_debra_state *debra, int tid)
 {
-	struct lsv_debra_global_rec *worker_global_rec = &debra->global[tid];
+	struct kcds_debra_global_rec *worker_global_rec = &debra->global[tid];
 
 	/**
 	 * Barrier to announce worker quiescent and leave critical region
 	 */
-	smp_store_release(&worker_global_rec->epoch, lsv_debra_state_epoch(READ_ONCE(worker_global_rec->epoch)) << 1);
+	smp_store_release(&worker_global_rec->epoch, kcds_debra_state_epoch(READ_ONCE(worker_global_rec->epoch)) << 1);
 }
 
 
-static void debra_retire(struct lsv_debra_state *debra, int tid, struct lsv_lf_list_node *node)
+static void debra_retire(struct kcds_debra_state *debra, int tid, struct kcds_lf_list_node *node)
 {
-	struct lsv_debra_local_rec *loc = &debra->limbo_map->rec[tid];
-	struct lsv_debra_limbo *limbo = &loc->limbo[loc->cur_bag_nr];
+	struct kcds_debra_local_rec *loc = &debra->limbo_map->rec[tid];
+	struct kcds_debra_limbo *limbo = &loc->limbo[loc->cur_bag_nr];
 
 	node->removed_link = limbo->head;
 	limbo->head = node;
@@ -111,9 +111,9 @@ static void debra_retire(struct lsv_debra_state *debra, int tid, struct lsv_lf_l
 }
 
 
-static void debra_free_limbo(struct lsv_debra_state *debra, struct lsv_lf_list_node *node)
+static void debra_free_limbo(struct kcds_debra_state *debra, struct kcds_lf_list_node *node)
 {
-	struct lsv_lf_list_node *next;
+	struct kcds_lf_list_node *next;
 	u32 freed = 0;
 
 	for (; node; node = next) {
@@ -124,9 +124,9 @@ static void debra_free_limbo(struct lsv_debra_state *debra, struct lsv_lf_list_n
 }
 
 
-static void debra_rotate_and_reclaim(struct lsv_debra_state *debra, struct lsv_debra_local_rec *loc)
+static void debra_rotate_and_reclaim(struct kcds_debra_state *debra, struct kcds_debra_local_rec *loc)
 {
-	struct lsv_debra_limbo *limbo;
+	struct kcds_debra_limbo *limbo;
 	u32 freed;
 
 	loc->cur_bag_nr = (loc->cur_bag_nr + 1) % 3;
@@ -141,22 +141,22 @@ static void debra_rotate_and_reclaim(struct lsv_debra_state *debra, struct lsv_d
 }
 
 
-void lsv_debra_retire_range(struct lsv_debra_state *debra, int tid,
-		       struct lsv_lf_list_node *first, struct lsv_lf_list_node *last)
+void kcds_debra_retire_range(struct kcds_debra_state *debra, int tid,
+		       struct kcds_lf_list_node *first, struct kcds_lf_list_node *last)
 {
-	struct lsv_lf_list_node *node;
-	struct lsv_lf_list_node *next;
+	struct kcds_lf_list_node *node;
+	struct kcds_lf_list_node *next;
 
-	for (node = lsv_ht_strip_mark(first); node != last; node = next) {
-		next = lsv_ht_strip_mark(READ_ONCE(node->next));
+	for (node = kcds_ht_strip_mark(first); node != last; node = next) {
+		next = kcds_ht_strip_mark(READ_ONCE(node->next));
 		debra_retire(debra, tid, node);
 	}
 }
 
 
-static int debra_limbo_alloc(struct lsv_debra_state *debra)
+static int debra_limbo_alloc(struct kcds_debra_state *debra)
 {
-	struct lsv_debra_limbo_state *limbo;
+	struct kcds_debra_limbo_state *limbo;
 
 	limbo = kvzalloc(struct_size(limbo, rec, debra->nr_threads), GFP_KERNEL);
 	if (!limbo)
@@ -167,13 +167,13 @@ static int debra_limbo_alloc(struct lsv_debra_state *debra)
 }
 
 
-static void debra_limbo_destroy(struct lsv_debra_state *debra)
+static void debra_limbo_destroy(struct kcds_debra_state *debra)
 {
-	struct lsv_debra_limbo_state *limbo = debra->limbo_map;
+	struct kcds_debra_limbo_state *limbo = debra->limbo_map;
 	unsigned int i, j;
 
 	for (i = 0; i < debra->nr_threads; i++)
-		for (j = 0; j < LSV_DEBRA_NR_EPOCHS; j++)
+		for (j = 0; j < KCDS_DEBRA_NR_EPOCHS; j++)
 			debra_free_limbo(debra, limbo->rec[i].limbo[j].head);
 
 	kvfree(limbo);
@@ -181,21 +181,21 @@ static void debra_limbo_destroy(struct lsv_debra_state *debra)
 }
 
 
-static size_t debra_limbo_mem_usage(const struct lsv_debra_state *debra)
+static size_t debra_limbo_mem_usage(const struct kcds_debra_state *debra)
 {
 	return struct_size(debra->limbo_map, rec, debra->nr_threads);
 }
 
 
-struct lsv_debra_state *lsv_debra_alloc(struct lsv_ht *ht)
+struct kcds_debra_state *kcds_debra_alloc(struct kcds_ht *ht)
 {
-	struct lsv_debra_state *debra;
+	struct kcds_debra_state *debra;
 
 	debra = kzalloc_obj(*debra);
 	if (!debra)
 		return NULL;
 
-	debra->nr_threads = max_t(unsigned int, lsv_shard_wq_worker_id_limit(), 1);
+	debra->nr_threads = max_t(unsigned int, kcds_shard_wq_worker_id_limit(), 1);
 	debra->ht = ht;
 	debra->ops = ht->ops;
 	debra->ctx = ht->ctx;
@@ -216,7 +216,7 @@ err_free:
 }
 
 
-void lsv_debra_destroy(struct lsv_debra_state *debra)
+void kcds_debra_destroy(struct kcds_debra_state *debra)
 {
 	debra_limbo_destroy(debra);
 	kvfree(debra->global);
@@ -224,17 +224,17 @@ void lsv_debra_destroy(struct lsv_debra_state *debra)
 }
 
 
-int lsv_debra_tid(const struct lsv_ht *ht)
+int kcds_debra_tid(const struct kcds_ht *ht)
 {
-	struct lsv_shard_wq_worker *worker = lsv_shard_wq_current_worker();
+	struct kcds_shard_wq_worker *worker = kcds_shard_wq_current_worker();
 	unsigned int id;
 
 	if (WARN_ON_ONCE(!worker))
 		return -1;
 
-	id = lsv_shard_wq_worker_id(worker);
+	id = kcds_shard_wq_worker_id(worker);
 	if (unlikely(id >= ht->debra->nr_threads)) {
-		pr_warn_ratelimited("lsv_ht: worker %u is not a participant of a table sized for %u\n",
+		pr_warn_ratelimited("kcds_ht: worker %u is not a participant of a table sized for %u\n",
 				    id, ht->debra->nr_threads);
 		return -1;
 	}
@@ -243,41 +243,41 @@ int lsv_debra_tid(const struct lsv_ht *ht)
 }
 
 
-u64 lsv_debra_epoch(const struct lsv_debra_state *debra)
+u64 kcds_debra_epoch(const struct kcds_debra_state *debra)
 {
 	return atomic64_read(&debra->epoch);
 }
 
 
-size_t lsv_debra_mem_usage(const struct lsv_debra_state *debra)
+size_t kcds_debra_mem_usage(const struct kcds_debra_state *debra)
 {
 	return sizeof(*debra) + debra->nr_threads * sizeof(*debra->global) +
 	       debra_limbo_mem_usage(debra);
 }
 
 #if IS_ENABLED(CONFIG_KUNIT)
-void (*g_lsv_ht_kunit_cell_check)(struct lsv_lf_list_node *cell);
+void (*g_kcds_ht_kunit_cell_check)(struct kcds_lf_list_node *cell);
 
-void ht_kunit_cell_reached(struct lsv_lf_list_node *cell)
+void ht_kunit_cell_reached(struct kcds_lf_list_node *cell)
 {
-	void (*check)(struct lsv_lf_list_node *cell) = READ_ONCE(g_lsv_ht_kunit_cell_check);
+	void (*check)(struct kcds_lf_list_node *cell) = READ_ONCE(g_kcds_ht_kunit_cell_check);
 
 	if (check)
 		check(cell);
 	KUNIT_STATIC_STUB_REDIRECT(ht_kunit_cell_reached, cell);
 }
 
-bool ht_debra_is_active(const struct lsv_ht *ht, unsigned int tid)
+bool ht_debra_is_active(const struct kcds_ht *ht, unsigned int tid)
 {
-	return lsv_debra_state_active(READ_ONCE(ht->debra->global[tid].epoch));
+	return kcds_debra_state_active(READ_ONCE(ht->debra->global[tid].epoch));
 }
 
-u32 ht_debra_limbo_cnt(const struct lsv_ht *ht, unsigned int tid)
+u32 ht_debra_limbo_cnt(const struct kcds_ht *ht, unsigned int tid)
 {
 	return READ_ONCE(ht->debra->limbo_map->rec[tid].cells_retired);
 }
 
-u32 ht_debra_limbo_total(const struct lsv_ht *ht)
+u32 ht_debra_limbo_total(const struct kcds_ht *ht)
 {
 	u32 total = 0;
 	unsigned int i;
@@ -288,7 +288,7 @@ u32 ht_debra_limbo_total(const struct lsv_ht *ht)
 	return total;
 }
 
-bool ht_kunit_reclaim_requests_pending(const struct lsv_ht *ht)
+bool ht_kunit_reclaim_requests_pending(const struct kcds_ht *ht)
 {
 	return false;
 }

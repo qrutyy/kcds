@@ -3,7 +3,7 @@
 /*
  * KUnit suite of the EBR hash table (ht_ebr), for both back-ends: ht=ebr
  * (limbo lists per participant) and ht=ebr+ (limbo lists shared by the
- * table, LSV_HT_EBR_GLOBAL). Where the two must behave differently, a case
+ * table, KCDS_HT_EBR_GLOBAL). Where the two must behave differently, a case
  * says what each one must do. Table operations run on shard workers, the
  * participants of the table; the test thread only queues them.
  *
@@ -32,7 +32,7 @@
 #include "common/kunit.h"
 #include "lockfree/ht_debra/ht_debra.h"
 #include "lockfree/ht_debra/debra.h"
-#include "lockfree/ht_debra/tests/include_static/__static_kunit_lsv_ht.h"
+#include "lockfree/ht_debra/tests/include_static/__static_kunit_kcds_ht.h"
 
 #define DEBRA_TEST_WAIT_MS	30000
 #define DEBRA_TEST_KEYS		256
@@ -45,16 +45,16 @@
 #define DEBRA_TEST_SHARED_LIMBO	false
 
 struct debra_test_cell {
-	struct lsv_lf_list_node node;
+	struct kcds_lf_list_node node;
 	struct list_head qlink;
 	bool freed;
 };
 
 struct debra_test_ctx {
 	struct kunit *test;
-	struct lsv_shard_wq *wq;
+	struct kcds_shard_wq *wq;
 	unsigned int worker_cnt;
-	struct lsv_ht *ht;
+	struct kcds_ht *ht;
 
 	/* cells handed out by node_alloc() and not given back */
 	atomic_t nodes_live;
@@ -81,7 +81,7 @@ struct debra_test_job;
 typedef void (*debra_test_job_fn_t)(struct debra_test_job *job);
 
 struct debra_test_job {
-	struct lsv_shard_wq_work wq_ctx;
+	struct kcds_shard_wq_work wq_ctx;
 	struct debra_test_ctx *ctx;
 	debra_test_job_fn_t fn;
 	struct completion done;
@@ -94,12 +94,12 @@ struct debra_test_job {
 
 static struct debra_test_ctx *g_debra_test_ctx;
 
-static struct debra_test_cell *debra_test_cell_of(struct lsv_lf_list_node *node)
+static struct debra_test_cell *debra_test_cell_of(struct kcds_lf_list_node *node)
 {
 	return container_of(node, struct debra_test_cell, node);
 }
 
-static struct lsv_lf_list_node *debra_test_node_alloc(u64 key, void *priv)
+static struct kcds_lf_list_node *debra_test_node_alloc(u64 key, void *priv)
 {
 	struct debra_test_ctx *ctx = priv;
 	struct debra_test_cell *cell;
@@ -123,7 +123,7 @@ static struct lsv_lf_list_node *debra_test_node_alloc(u64 key, void *priv)
 	return &cell->node;
 }
 
-static void debra_test_node_dealloc(struct lsv_lf_list_node *node, void *priv)
+static void debra_test_node_dealloc(struct kcds_lf_list_node *node, void *priv)
 {
 	struct debra_test_ctx *ctx = priv;
 	struct debra_test_cell *cell = debra_test_cell_of(node);
@@ -147,12 +147,12 @@ static void debra_test_node_dealloc(struct lsv_lf_list_node *node, void *priv)
 	atomic_inc(&ctx->nodes_freed);
 }
 
-static const struct lsv_lf_list_ops g_debra_test_ops = {
+static const struct kcds_lf_list_ops g_debra_test_ops = {
 	.node_alloc = debra_test_node_alloc,
 	.node_dealloc = debra_test_node_dealloc,
 };
 
-static void debra_test_cell_check(struct lsv_lf_list_node *node)
+static void debra_test_cell_check(struct kcds_lf_list_node *node)
 {
 	struct debra_test_ctx *ctx = READ_ONCE(g_debra_test_ctx);
 	struct debra_test_cell *cell = debra_test_cell_of(node);
@@ -170,7 +170,7 @@ static void debra_test_cell_check(struct lsv_lf_list_node *node)
 	}
 }
 
-static void debra_test_job_run(struct lsv_shard_wq_work *wq_ctx)
+static void debra_test_job_run(struct kcds_shard_wq_work *wq_ctx)
 {
 	struct debra_test_job *job = container_of(wq_ctx, struct debra_test_job, wq_ctx);
 	struct debra_test_ctx *ctx = job->ctx;
@@ -180,14 +180,14 @@ static void debra_test_job_run(struct lsv_shard_wq_work *wq_ctx)
 	atomic_dec(&ctx->jobs_running);
 }
 
-static struct lsv_shard_wq_worker *debra_test_worker(struct debra_test_ctx *ctx, unsigned int i)
+static struct kcds_shard_wq_worker *debra_test_worker(struct debra_test_ctx *ctx, unsigned int i)
 {
-	return lsv_shard_wq_map(ctx->wq, NULL, cpumask_nth(i, cpu_online_mask));
+	return kcds_shard_wq_map(ctx->wq, NULL, cpumask_nth(i, cpu_online_mask));
 }
 
 static unsigned int debra_test_tid(struct debra_test_ctx *ctx, unsigned int i)
 {
-	return lsv_shard_wq_worker_id(debra_test_worker(ctx, i));
+	return kcds_shard_wq_worker_id(debra_test_worker(ctx, i));
 }
 
 static struct debra_test_job *debra_test_job_start(struct debra_test_ctx *ctx, unsigned int worker,
@@ -202,9 +202,9 @@ static struct debra_test_job *debra_test_job_start(struct debra_test_ctx *ctx, u
 	job->cnt = cnt;
 	prandom_seed_state(&job->rnd, get_random_u64());
 	init_completion(&job->done);
-	lsv_shard_wq_init_work(&job->wq_ctx, debra_test_job_run);
+	kcds_shard_wq_init_work(&job->wq_ctx, debra_test_job_run);
 	atomic_inc(&ctx->jobs_running);
-	lsv_shard_wq_queue_work_by_id(debra_test_tid(ctx, worker), &job->wq_ctx);
+	kcds_shard_wq_queue_work_by_id(debra_test_tid(ctx, worker), &job->wq_ctx);
 
 	return job;
 }
@@ -243,7 +243,7 @@ static void debra_test_insert_fn(struct debra_test_job *job)
 	u64 key;
 
 	for (key = job->key; key < job->key + job->cnt; key++) {
-		value = lsv_ht_insert_or_inc_ref(job->ctx->ht, key, &is_new);
+		value = kcds_ht_insert_or_inc_ref(job->ctx->ht, key, &is_new);
 		if (!value)
 			continue;
 		if (value != (void *)(uintptr_t)key)
@@ -259,7 +259,7 @@ static void debra_test_find_fn(struct debra_test_job *job)
 	u64 key;
 
 	for (key = job->key; key < job->key + job->cnt; key++) {
-		value = lsv_ht_find_value(job->ctx->ht, key);
+		value = kcds_ht_find_value(job->ctx->ht, key);
 		if (!value)
 			continue;
 		if (value != (void *)(uintptr_t)key)
@@ -274,7 +274,7 @@ static void debra_test_remove_fn(struct debra_test_job *job)
 	u64 key;
 
 	for (key = job->key; key < job->key + job->cnt; key++)
-		job->result += lsv_ht_remove(job->ctx->ht, key);
+		job->result += kcds_ht_remove(job->ctx->ht, key);
 }
 
 /* |cnt| lookups of a key that is not there: operations that retire nothing. */
@@ -283,13 +283,13 @@ static void debra_test_idle_fn(struct debra_test_job *job)
 	u64 i;
 
 	for (i = 0; i < job->cnt; i++)
-		(void)lsv_ht_find_value(job->ctx->ht, job->key);
+		(void)kcds_ht_find_value(job->ctx->ht, job->key);
 }
 
 static void debra_test_stress_fn(struct debra_test_job *job)
 {
 	unsigned long deadline = jiffies + msecs_to_jiffies(DEBRA_TEST_STRESS_MS);
-	struct lsv_ht *ht = job->ctx->ht;
+	struct kcds_ht *ht = job->ctx->ht;
 	bool is_new;
 	void *value;
 	u64 key;
@@ -299,14 +299,14 @@ static void debra_test_stress_fn(struct debra_test_job *job)
 
 		switch (prandom_u32_state(&job->rnd) % 3) {
 		case 0:
-			value = lsv_ht_insert_or_inc_ref(ht, key, &is_new);
+			value = kcds_ht_insert_or_inc_ref(ht, key, &is_new);
 			break;
 		case 1:
-			value = lsv_ht_find_value(ht, key);
+			value = kcds_ht_find_value(ht, key);
 			break;
 		default:
 			value = NULL;
-			lsv_ht_remove(ht, key);
+			kcds_ht_remove(ht, key);
 			break;
 		}
 
@@ -318,10 +318,10 @@ static void debra_test_stress_fn(struct debra_test_job *job)
 
 static void debra_test_create_table(struct debra_test_ctx *ctx, int cells)
 {
-	struct lsv_ht *ht;
+	struct kcds_ht *ht;
 
 	atomic_set(&ctx->nodes_max, cells);
-	ht = lsv_ht_alloc_and_init(DEBRA_TEST_TABLE_SIZE, ctx, &g_debra_test_ops);
+	ht = kcds_ht_alloc_and_init(DEBRA_TEST_TABLE_SIZE, ctx, &g_debra_test_ops);
 	KUNIT_ASSERT_NOT_ERR_OR_NULL(ctx->test, ht);
 	ctx->ht = ht;
 }
@@ -335,13 +335,13 @@ static void debra_test_need_workers(struct debra_test_ctx *ctx, unsigned int cnt
 static long debra_test_advance_ops(struct debra_test_ctx *ctx)
 {
 	unsigned int n = max_t(unsigned int, ctx->ht->debra->nr_threads,
-			       LSV_INCR_THRESHOLD);
+			       KCDS_INCR_THRESHOLD);
 
-	return (long)n * LSV_CHECKS_THRESHOLD;
+	return (long)n * KCDS_CHECKS_THRESHOLD;
 }
 
 /* Inserted keys are found with their values, removed ones are gone. */
-static void LSV_KTEST(debra_basic)(struct kunit *test)
+static void KCDS_KTEST(debra_basic)(struct kunit *test)
 {
 	struct debra_test_ctx *ctx = test->priv;
 
@@ -354,27 +354,27 @@ static void LSV_KTEST(debra_basic)(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), DEBRA_TEST_KEYS);
 	KUNIT_EXPECT_EQ(test, debra_test_run(ctx, 0, debra_test_find_fn, 1, DEBRA_TEST_KEYS),
 			DEBRA_TEST_KEYS);
-	KUNIT_EXPECT_EQ(test, lsv_ht_entry_cnt(ctx->ht), DEBRA_TEST_KEYS);
+	KUNIT_EXPECT_EQ(test, kcds_ht_entry_cnt(ctx->ht), DEBRA_TEST_KEYS);
 
 	KUNIT_EXPECT_EQ(test, debra_test_run(ctx, 0, debra_test_remove_fn, 1, DEBRA_TEST_KEYS),
 			DEBRA_TEST_KEYS);
 	KUNIT_EXPECT_EQ(test, debra_test_run(ctx, 0, debra_test_find_fn, 1, DEBRA_TEST_KEYS), 0);
 	KUNIT_EXPECT_EQ(test, debra_test_run(ctx, 0, debra_test_remove_fn, 1, DEBRA_TEST_KEYS), 0);
-	KUNIT_EXPECT_TRUE(test, lsv_ht_is_empty(ctx->ht));
+	KUNIT_EXPECT_TRUE(test, kcds_ht_is_empty(ctx->ht));
 }
 
 /*
  * With nobody else in the table, a lone participant moves the epoch on by
  * itself and gets every cell it retired back.
  */
-static void LSV_KTEST(debra_reclaim_alone)(struct kunit *test)
+static void KCDS_KTEST(debra_reclaim_alone)(struct kunit *test)
 {
 	struct debra_test_ctx *ctx = test->priv;
 	unsigned int tid = debra_test_tid(ctx, 0);
 	u64 epoch;
 
 	debra_test_create_table(ctx, DEBRA_TEST_KEYS);
-	epoch = lsv_ht_epoch(ctx->ht);
+	epoch = kcds_ht_epoch(ctx->ht);
 
 	debra_test_run(ctx, 0, debra_test_insert_fn, 1, DEBRA_TEST_KEYS);
 	debra_test_run(ctx, 0, debra_test_remove_fn, 1, DEBRA_TEST_KEYS);
@@ -383,7 +383,7 @@ static void LSV_KTEST(debra_reclaim_alone)(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), DEBRA_TEST_KEYS);
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), 0);
 	KUNIT_EXPECT_EQ(test, ht_debra_limbo_total(ctx->ht), 0);
-	KUNIT_EXPECT_GE(test, lsv_ht_epoch(ctx->ht), epoch + 2);
+	KUNIT_EXPECT_GE(test, kcds_ht_epoch(ctx->ht), epoch + 2);
 	KUNIT_EXPECT_FALSE(test, ht_debra_is_active(ctx->ht, tid));
 }
 
@@ -392,7 +392,7 @@ static void LSV_KTEST(debra_reclaim_alone)(struct kunit *test)
  * advance gets past it, nothing retired from then on is freed -- the cell it
  * stands on least of all -- and everything is once it moves on.
  */
-static void LSV_KTEST(debra_stalled_reader)(struct kunit *test)
+static void KCDS_KTEST(debra_stalled_reader)(struct kunit *test)
 {
 	struct debra_test_ctx *ctx = test->priv;
 	const u64 park_key = DEBRA_TEST_KEYS + 1;
@@ -409,7 +409,7 @@ static void LSV_KTEST(debra_stalled_reader)(struct kunit *test)
 	reader = debra_test_job_start(ctx, 0, debra_test_find_fn, park_key, 1);
 	debra_test_wait_for(ctx, &ctx->parked);
 	KUNIT_EXPECT_TRUE(test, ht_debra_is_active(ctx->ht, debra_test_tid(ctx, 0)));
-	epoch = lsv_ht_epoch(ctx->ht);
+	epoch = kcds_ht_epoch(ctx->ht);
 
 	/* the cell under the reader goes too */
 	KUNIT_EXPECT_EQ(test, debra_test_run(ctx, 1, debra_test_remove_fn, 1, DEBRA_TEST_KEYS + 1),
@@ -418,7 +418,7 @@ static void LSV_KTEST(debra_stalled_reader)(struct kunit *test)
 
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), 0);
 	KUNIT_EXPECT_FALSE(test, READ_ONCE(ctx->held->freed));
-	KUNIT_EXPECT_LE(test, lsv_ht_epoch(ctx->ht), epoch + 1);
+	KUNIT_EXPECT_LE(test, kcds_ht_epoch(ctx->ht), epoch + 1);
 
 	complete(&ctx->release);
 	debra_test_job_wait(reader);
@@ -438,7 +438,7 @@ static void LSV_KTEST(debra_stalled_reader)(struct kunit *test)
  *             else may free them, however far the epoch has gone.
  *   ht=ebr+  the advances of the other participant free them.
  */
-static void LSV_KTEST(debra_idle_participant_garbage)(struct kunit *test)
+static void KCDS_KTEST(debra_idle_participant_garbage)(struct kunit *test)
 {
 	struct debra_test_ctx *ctx = test->priv;
 	/* Stay within the cell pool and below one epoch advance. */
@@ -452,10 +452,10 @@ static void LSV_KTEST(debra_idle_participant_garbage)(struct kunit *test)
 	KUNIT_ASSERT_EQ(test, debra_test_run(ctx, 0, debra_test_insert_fn, 1, cnt), cnt);
 	KUNIT_ASSERT_EQ(test, debra_test_run(ctx, 0, debra_test_remove_fn, 1, cnt), cnt);
 	KUNIT_ASSERT_EQ(test, ht_debra_limbo_total(ctx->ht), cnt);
-	epoch = lsv_ht_epoch(ctx->ht);
+	epoch = kcds_ht_epoch(ctx->ht);
 
 	debra_test_run(ctx, 1, debra_test_idle_fn, cnt + 1, 4 * DEBRA_TEST_ADVANCE_FREQ);
-	KUNIT_EXPECT_GE(test, lsv_ht_epoch(ctx->ht), epoch + 2);
+	KUNIT_EXPECT_GE(test, kcds_ht_epoch(ctx->ht), epoch + 2);
 
 	if (DEBRA_TEST_SHARED_LIMBO) {
 		KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_freed), cnt);
@@ -468,7 +468,7 @@ static void LSV_KTEST(debra_idle_participant_garbage)(struct kunit *test)
 }
 
 /* Every worker at once on a few keys: no walk ever reaches a freed cell. */
-static void LSV_KTEST(debra_stress)(struct kunit *test)
+static void KCDS_KTEST(debra_stress)(struct kunit *test)
 {
 	struct debra_test_ctx *ctx = test->priv;
 	struct debra_test_job **jobs;
@@ -489,7 +489,7 @@ static void LSV_KTEST(debra_stress)(struct kunit *test)
 	}
 
 	KUNIT_EXPECT_GT(test, atomic_read(&ctx->nodes_freed), 0);
-	KUNIT_EXPECT_LE(test, lsv_ht_entry_cnt(ctx->ht), DEBRA_TEST_STRESS_KEYS);
+	KUNIT_EXPECT_LE(test, kcds_ht_entry_cnt(ctx->ht), DEBRA_TEST_STRESS_KEYS);
 }
 
 static int debra_test_init(struct kunit *test)
@@ -506,11 +506,11 @@ static int debra_test_init(struct kunit *test)
 	init_completion(&ctx->parked);
 	init_completion(&ctx->release);
 	/* no key is the tail sentinel's: nothing parks until a case says so */
-	ctx->park_key = LSV_HT_KEY_TAIL_SENTINEL;
+	ctx->park_key = KCDS_HT_KEY_TAIL_SENTINEL;
 	test->priv = ctx;
 
 	/* the workers come first: a table counts only those made before it */
-	ctx->wq = lsv_shard_wq_create(0, cpu_online_mask, "kunit-debra");
+	ctx->wq = kcds_shard_wq_create(0, cpu_online_mask, "kunit-debra");
 	if (IS_ERR(ctx->wq)) {
 		int rc = PTR_ERR(ctx->wq);
 
@@ -520,7 +520,7 @@ static int debra_test_init(struct kunit *test)
 	ctx->worker_cnt = num_online_cpus();
 
 	WRITE_ONCE(g_debra_test_ctx, ctx);
-	WRITE_ONCE(g_lsv_ht_kunit_cell_check, debra_test_cell_check);
+	WRITE_ONCE(g_kcds_ht_kunit_cell_check, debra_test_cell_check);
 
 	return 0;
 }
@@ -546,11 +546,11 @@ static void debra_test_exit(struct kunit *test)
 	while (ctx->ht && ht_kunit_reclaim_requests_pending(ctx->ht) &&
 	       time_before(jiffies, deadline))
 		usleep_range(1000, 2000);
-	lsv_ht_free(ctx->ht);
+	kcds_ht_free(ctx->ht);
 
 	if (ctx->wq)
-		lsv_shard_wq_destroy(ctx->wq);
-	WRITE_ONCE(g_lsv_ht_kunit_cell_check, NULL);
+		kcds_shard_wq_destroy(ctx->wq);
+	WRITE_ONCE(g_kcds_ht_kunit_cell_check, NULL);
 	WRITE_ONCE(g_debra_test_ctx, NULL);
 
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), 0);
@@ -560,20 +560,20 @@ static void debra_test_exit(struct kunit *test)
 		kfree(cell);
 }
 
-static struct kunit_case g_lsv_ht_debra_cases[] = {
-	LSV_KUNIT_CASE(debra_basic),
-	LSV_KUNIT_CASE(debra_reclaim_alone),
-	LSV_KUNIT_CASE(debra_stalled_reader),
-	LSV_KUNIT_CASE(debra_idle_participant_garbage),
-	LSV_KUNIT_CASE_SLOW(debra_stress),
+static struct kunit_case g_kcds_ht_debra_cases[] = {
+	KCDS_KUNIT_CASE(debra_basic),
+	KCDS_KUNIT_CASE(debra_reclaim_alone),
+	KCDS_KUNIT_CASE(debra_stalled_reader),
+	KCDS_KUNIT_CASE(debra_idle_participant_garbage),
+	KCDS_KUNIT_CASE_SLOW(debra_stress),
 	{}
 };
 
-static struct kunit_suite g_lsv_ht_debra_suite = {
-	.name = "lsv_ht_debra_local",
+static struct kunit_suite g_kcds_ht_debra_suite = {
+	.name = "kcds_ht_debra_local",
 	.init = debra_test_init,
 	.exit = debra_test_exit,
-	.test_cases = g_lsv_ht_debra_cases,
+	.test_cases = g_kcds_ht_debra_cases,
 };
 
-kunit_test_suites(&g_lsv_ht_debra_suite);
+kunit_test_suites(&g_kcds_ht_debra_suite);

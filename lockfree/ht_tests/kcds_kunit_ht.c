@@ -1,4 +1,4 @@
-#include "lsv_kunit_ht.h"
+#include "kcds_kunit_ht.h"
 
 #include <linux/cpumask.h>
 #include <linux/delay.h>
@@ -18,12 +18,12 @@
  */
 static ulong ht_test_seed;
 module_param(ht_test_seed, ulong, 0444);
-MODULE_PARM_DESC(ht_test_seed, "seed of the lsv_ht KUnit stress cases, 0 for a random one");
+MODULE_PARM_DESC(ht_test_seed, "seed of the kcds_ht KUnit stress cases, 0 for a random one");
 
 /* A cell of the test ops; |fallback| is one that did not come from the pool. */
-struct lsv_ht_test_cell {
-	struct lsv_lf_list_node node;
-#if LSV_HT_HAS_RECOVERY
+struct kcds_ht_test_cell {
+	struct kcds_lf_list_node node;
+#if KCDS_HT_HAS_RECOVERY
 	bool fallback;
 #endif
 	/* given back by the table, and in the quarantine */
@@ -32,24 +32,24 @@ struct lsv_ht_test_cell {
 };
 
 /* The fixture of the running case, for the walk hook, which has no context. */
-static struct lsv_ht_test_ctx *g_lsv_ht_test_ctx;
+static struct kcds_ht_test_ctx *g_kcds_ht_test_ctx;
 
-static struct lsv_ht_test_cell *ht_test_cell_of(struct lsv_lf_list_node *node)
+static struct kcds_ht_test_cell *ht_test_cell_of(struct kcds_lf_list_node *node)
 {
-	return container_of(node, struct lsv_ht_test_cell, node);
+	return container_of(node, struct kcds_ht_test_cell, node);
 }
 
 /* A cell given back earlier, wiped as a new one; NULL when there is none. */
-static struct lsv_ht_test_cell *ht_test_cell_reuse(struct lsv_ht_test_ctx *ctx)
+static struct kcds_ht_test_cell *ht_test_cell_reuse(struct kcds_ht_test_ctx *ctx)
 {
-	struct lsv_ht_test_cell *cell = NULL;
+	struct kcds_ht_test_cell *cell = NULL;
 
 	if (!ctx->reuse)
 		return NULL;
 
 	spin_lock(&ctx->quarantine_lock);
 	if (!list_empty(&ctx->reusable)) {
-		cell = list_first_entry(&ctx->reusable, struct lsv_ht_test_cell, qlink);
+		cell = list_first_entry(&ctx->reusable, struct kcds_ht_test_cell, qlink);
 		list_del(&cell->qlink);
 	}
 	spin_unlock(&ctx->quarantine_lock);
@@ -58,7 +58,7 @@ static struct lsv_ht_test_cell *ht_test_cell_reuse(struct lsv_ht_test_ctx *ctx)
 		return NULL;
 
 	memset(&cell->node, 0, sizeof(cell->node));
-#if LSV_HT_HAS_RECOVERY
+#if KCDS_HT_HAS_RECOVERY
 	cell->fallback = false;
 #endif
 	WRITE_ONCE(cell->freed, false);
@@ -66,9 +66,9 @@ static struct lsv_ht_test_cell *ht_test_cell_reuse(struct lsv_ht_test_ctx *ctx)
 	return cell;
 }
 
-static struct lsv_ht_test_cell *ht_test_cell_get(struct lsv_ht_test_ctx *ctx)
+static struct kcds_ht_test_cell *ht_test_cell_get(struct kcds_ht_test_ctx *ctx)
 {
-	struct lsv_ht_test_cell *cell = ht_test_cell_reuse(ctx);
+	struct kcds_ht_test_cell *cell = ht_test_cell_reuse(ctx);
 
 	return cell ? cell : kzalloc(sizeof(*cell), GFP_KERNEL);
 }
@@ -79,18 +79,18 @@ static struct lsv_ht_test_cell *ht_test_cell_get(struct lsv_ht_test_ctx *ctx)
  * full table does not also block the recovery that has to run to drain it, and
  * past those, the fallback when the test turns it on.
  */
-static struct lsv_lf_list_node *ht_test_node_new(struct lsv_ht_test_ctx *ctx, bool for_recovery)
+static struct kcds_lf_list_node *ht_test_node_new(struct kcds_ht_test_ctx *ctx, bool for_recovery)
 {
 	int limit = ctx->nodes_max;
-	struct lsv_ht_test_cell *cell;
+	struct kcds_ht_test_cell *cell;
 
-#if LSV_HT_HAS_RECOVERY
+#if KCDS_HT_HAS_RECOVERY
 	if (for_recovery)
 		limit += ctx->recovery_max;
 #endif
 	if (atomic_inc_return(&ctx->nodes_live) > limit) {
 		atomic_dec(&ctx->nodes_live);
-#if LSV_HT_HAS_RECOVERY
+#if KCDS_HT_HAS_RECOVERY
 		if (!for_recovery || !ctx->copy_fallback)
 			return NULL;
 
@@ -115,7 +115,7 @@ static struct lsv_lf_list_node *ht_test_node_new(struct lsv_ht_test_ctx *ctx, bo
 }
 
 /* True, and counted, when |node| is a cell the table has already given back. */
-static bool ht_test_cell_is_freed(struct lsv_ht_test_ctx *ctx, struct lsv_lf_list_node *node)
+static bool ht_test_cell_is_freed(struct kcds_ht_test_ctx *ctx, struct kcds_lf_list_node *node)
 {
 	if (!READ_ONCE(ht_test_cell_of(node)->freed))
 		return false;
@@ -124,10 +124,10 @@ static bool ht_test_cell_is_freed(struct lsv_ht_test_ctx *ctx, struct lsv_lf_lis
 	return true;
 }
 
-/* g_lsv_ht_kunit_cell_check: every cell a walk of the table steps on. */
-static void ht_test_cell_check(struct lsv_lf_list_node *node)
+/* g_kcds_ht_kunit_cell_check: every cell a walk of the table steps on. */
+static void ht_test_cell_check(struct kcds_lf_list_node *node)
 {
-	struct lsv_ht_test_ctx *ctx = READ_ONCE(g_lsv_ht_test_ctx);
+	struct kcds_ht_test_ctx *ctx = READ_ONCE(g_kcds_ht_test_ctx);
 
 	if (ctx)
 		ht_test_cell_is_freed(ctx, node);
@@ -137,11 +137,11 @@ static void ht_test_cell_check(struct lsv_lf_list_node *node)
  * Gives a cell back to where ht_test_node_new() took it from, and keeps its
  * memory in the quarantine.
  */
-static void ht_test_cell_put(struct lsv_ht_test_ctx *ctx, struct lsv_lf_list_node *node)
+static void ht_test_cell_put(struct kcds_ht_test_ctx *ctx, struct kcds_lf_list_node *node)
 {
-	struct lsv_ht_test_cell *cell = ht_test_cell_of(node);
+	struct kcds_ht_test_cell *cell = ht_test_cell_of(node);
 
-#if LSV_HT_HAS_RECOVERY
+#if KCDS_HT_HAS_RECOVERY
 	if (cell->fallback)
 		atomic_dec(&ctx->fallback_live);
 	else
@@ -161,13 +161,13 @@ static void ht_test_cell_put(struct lsv_ht_test_ctx *ctx, struct lsv_lf_list_nod
 	spin_unlock(&ctx->quarantine_lock);
 }
 
-struct lsv_lf_list_node *lsv_ht_test_node_alloc(u64 key, void *priv)
+struct kcds_lf_list_node *kcds_ht_test_node_alloc(u64 key, void *priv)
 {
-	struct lsv_ht_test_ctx *ctx = priv;
-	struct lsv_ht_test_value *value;
-	struct lsv_lf_list_node *node;
+	struct kcds_ht_test_ctx *ctx = priv;
+	struct kcds_ht_test_value *value;
+	struct kcds_lf_list_node *node;
 
-	if (lsv_ht_key_is_reserved(key)) {
+	if (kcds_ht_key_is_reserved(key)) {
 		atomic_inc(&ctx->sentinel_calls);
 		return NULL;
 	}
@@ -210,13 +210,13 @@ struct lsv_lf_list_node *lsv_ht_test_node_alloc(u64 key, void *priv)
 	return node;
 }
 
-#if LSV_HT_HAS_RECOVERY
-static struct lsv_lf_list_node *ht_test_node_copy(struct lsv_lf_list_node *src, void *priv)
+#if KCDS_HT_HAS_RECOVERY
+static struct kcds_lf_list_node *ht_test_node_copy(struct kcds_lf_list_node *src, void *priv)
 {
-	struct lsv_ht_test_ctx *ctx = priv;
-	struct lsv_lf_list_node *node;
+	struct kcds_ht_test_ctx *ctx = priv;
+	struct kcds_lf_list_node *node;
 
-	if (lsv_ht_key_is_reserved(src->key)) {
+	if (kcds_ht_key_is_reserved(src->key)) {
 		atomic_inc(&ctx->sentinel_calls);
 		return NULL;
 	}
@@ -234,18 +234,18 @@ static struct lsv_lf_list_node *ht_test_node_copy(struct lsv_lf_list_node *src, 
 
 	node->key = src->key;
 	node->value = src->value;
-	atomic_inc(&((struct lsv_ht_test_value *)node->value)->cell_cnt);
+	atomic_inc(&((struct kcds_ht_test_value *)node->value)->cell_cnt);
 
 	return node;
 }
-#endif /* LSV_HT_HAS_RECOVERY */
+#endif /* KCDS_HT_HAS_RECOVERY */
 
-void lsv_ht_test_node_dealloc(struct lsv_lf_list_node *node, void *priv)
+void kcds_ht_test_node_dealloc(struct kcds_lf_list_node *node, void *priv)
 {
-	struct lsv_ht_test_ctx *ctx = priv;
-	struct lsv_ht_test_value *value;
+	struct kcds_ht_test_ctx *ctx = priv;
+	struct kcds_ht_test_value *value;
 
-	if (lsv_ht_key_is_reserved(node->key)) {
+	if (kcds_ht_key_is_reserved(node->key)) {
 		atomic_inc(&ctx->sentinel_calls);
 		return;
 	}
@@ -262,56 +262,56 @@ void lsv_ht_test_node_dealloc(struct lsv_lf_list_node *node, void *priv)
 	atomic_inc(&ctx->nodes_freed);
 }
 
-static refcount_t *ht_test_node_ref(struct lsv_lf_list_node *node, void *priv)
+static refcount_t *ht_test_node_ref(struct kcds_lf_list_node *node, void *priv)
 {
-	struct lsv_ht_test_ctx *ctx = priv;
+	struct kcds_ht_test_ctx *ctx = priv;
 
 	/* a sentinel has no value to count references of */
-	if (lsv_ht_key_is_reserved(node->key))
+	if (kcds_ht_key_is_reserved(node->key))
 		atomic_inc(&ctx->sentinel_calls);
 	ht_test_cell_is_freed(ctx, node);
 
-	return &((struct lsv_ht_test_value *)node->value)->ref;
+	return &((struct kcds_ht_test_value *)node->value)->ref;
 }
 
-static bool ht_test_value_get(struct lsv_lf_list_node *node, void *priv)
+static bool ht_test_value_get(struct kcds_lf_list_node *node, void *priv)
 {
 	return refcount_inc_not_zero(ht_test_node_ref(node, priv));
 }
 
-static bool ht_test_value_is_dead(struct lsv_lf_list_node *node, void *priv)
+static bool ht_test_value_is_dead(struct kcds_lf_list_node *node, void *priv)
 {
 	return !refcount_read(ht_test_node_ref(node, priv));
 }
 
-static void ht_test_value_put_new(struct lsv_lf_list_node *node, void *priv)
+static void ht_test_value_put_new(struct kcds_lf_list_node *node, void *priv)
 {
 	WARN_ON(!refcount_dec_and_test(ht_test_node_ref(node, priv)));
 }
 
-static const struct lsv_lf_list_ops g_lsv_ht_test_ops = {
-	.node_alloc	= lsv_ht_test_node_alloc,
-#if LSV_HT_HAS_RECOVERY
+static const struct kcds_lf_list_ops g_kcds_ht_test_ops = {
+	.node_alloc	= kcds_ht_test_node_alloc,
+#if KCDS_HT_HAS_RECOVERY
 	.node_copy	= ht_test_node_copy,
 #endif
-	.node_dealloc	= lsv_ht_test_node_dealloc,
+	.node_dealloc	= kcds_ht_test_node_dealloc,
 	.value_get	= ht_test_value_get,
 	.value_is_dead	= ht_test_value_is_dead,
 	.value_put_new	= ht_test_value_put_new,
 };
 
 /* The same cells and values, but the table is not told about references. */
-const struct lsv_lf_list_ops g_lsv_ht_test_ops_norefs = {
-	.node_alloc	= lsv_ht_test_node_alloc,
-#if LSV_HT_HAS_RECOVERY
+const struct kcds_lf_list_ops g_kcds_ht_test_ops_norefs = {
+	.node_alloc	= kcds_ht_test_node_alloc,
+#if KCDS_HT_HAS_RECOVERY
 	.node_copy	= ht_test_node_copy,
 #endif
-	.node_dealloc	= lsv_ht_test_node_dealloc,
+	.node_dealloc	= kcds_ht_test_node_dealloc,
 };
 
-static void ht_test_job_run(struct lsv_shard_wq_work *wq_ctx)
+static void ht_test_job_run(struct kcds_shard_wq_work *wq_ctx)
 {
-	struct lsv_ht_test_job *job = container_of(wq_ctx, struct lsv_ht_test_job, wq_ctx);
+	struct kcds_ht_test_job *job = container_of(wq_ctx, struct kcds_ht_test_job, wq_ctx);
 
 	/* static stubs look the test up through current, which a worker lacks */
 	if (job->stub_visible)
@@ -323,11 +323,11 @@ static void ht_test_job_run(struct lsv_shard_wq_work *wq_ctx)
 	complete(&job->done);
 }
 
-/* The |worker|-th worker of a wq; lsv_shard_wq_map() takes a CPU number. */
-struct lsv_shard_wq_worker *lsv_ht_test_worker(struct lsv_ht_test_ctx *ctx, unsigned int wq_idx,
+/* The |worker|-th worker of a wq; kcds_shard_wq_map() takes a CPU number. */
+struct kcds_shard_wq_worker *kcds_ht_test_worker(struct kcds_ht_test_ctx *ctx, unsigned int wq_idx,
 				      unsigned int worker)
 {
-	return lsv_shard_wq_map(ctx->wq[wq_idx], NULL, cpumask_nth(worker, cpu_online_mask));
+	return kcds_shard_wq_map(ctx->wq[wq_idx], NULL, cpumask_nth(worker, cpu_online_mask));
 }
 
 /*
@@ -335,88 +335,88 @@ struct lsv_shard_wq_worker *lsv_ht_test_worker(struct lsv_ht_test_ctx *ctx, unsi
  * with a job still queued or parked leaves that job running, and KUnit frees
  * this only after .exit has joined the workers.
  */
-struct lsv_ht_test_job *lsv_ht_test_job_new(struct kunit *test)
+struct kcds_ht_test_job *kcds_ht_test_job_new(struct kunit *test)
 {
-	struct lsv_ht_test_job *job = kunit_kzalloc(test, sizeof(*job), GFP_KERNEL);
+	struct kcds_ht_test_job *job = kunit_kzalloc(test, sizeof(*job), GFP_KERNEL);
 
 	KUNIT_ASSERT_NOT_NULL(test, job);
 	return job;
 }
 
-void lsv_ht_test_job_start_on(struct lsv_ht_test_ctx *ctx, struct lsv_ht_test_job *job,
-			      struct lsv_shard_wq_worker *worker, lsv_ht_test_job_fn_t fn)
+void kcds_ht_test_job_start_on(struct kcds_ht_test_ctx *ctx, struct kcds_ht_test_job *job,
+			      struct kcds_shard_wq_worker *worker, kcds_ht_test_job_fn_t fn)
 {
 	job->ctx = ctx;
 	job->fn = fn;
 	init_completion(&job->done);
-	lsv_shard_wq_init_work(&job->wq_ctx, ht_test_job_run);
+	kcds_shard_wq_init_work(&job->wq_ctx, ht_test_job_run);
 	atomic_inc(&ctx->jobs_running);
-	lsv_shard_wq_queue_work_by_id(lsv_shard_wq_worker_id(worker), &job->wq_ctx);
+	kcds_shard_wq_queue_work_by_id(kcds_shard_wq_worker_id(worker), &job->wq_ctx);
 }
 
-void lsv_ht_test_job_start(struct lsv_ht_test_ctx *ctx, struct lsv_ht_test_job *job,
+void kcds_ht_test_job_start(struct kcds_ht_test_ctx *ctx, struct kcds_ht_test_job *job,
 			   unsigned int wq_idx, unsigned int worker,
-			   lsv_ht_test_job_fn_t fn)
+			   kcds_ht_test_job_fn_t fn)
 {
-	lsv_ht_test_job_start_on(ctx, job, lsv_ht_test_worker(ctx, wq_idx, worker), fn);
+	kcds_ht_test_job_start_on(ctx, job, kcds_ht_test_worker(ctx, wq_idx, worker), fn);
 }
 
-bool lsv_ht_test_job_wait(struct lsv_ht_test_job *job)
+bool kcds_ht_test_job_wait(struct kcds_ht_test_job *job)
 {
-	return wait_for_completion_timeout(&job->done, msecs_to_jiffies(LSV_HT_TEST_WAIT_MS));
+	return wait_for_completion_timeout(&job->done, msecs_to_jiffies(KCDS_HT_TEST_WAIT_MS));
 }
 
 /* Runs |fn| on one worker and waits for it. */
-void lsv_ht_test_run(struct lsv_ht_test_ctx *ctx, struct lsv_ht_test_job *job,
-		     lsv_ht_test_job_fn_t fn)
+void kcds_ht_test_run(struct kcds_ht_test_ctx *ctx, struct kcds_ht_test_job *job,
+		     kcds_ht_test_job_fn_t fn)
 {
-	lsv_ht_test_job_start(ctx, job, 0, 0, fn);
-	KUNIT_ASSERT_TRUE(ctx->test, lsv_ht_test_job_wait(job));
+	kcds_ht_test_job_start(ctx, job, 0, 0, fn);
+	KUNIT_ASSERT_TRUE(ctx->test, kcds_ht_test_job_wait(job));
 }
 
-void lsv_ht_test_insert_fn(struct lsv_ht_test_job *job)
+void kcds_ht_test_insert_fn(struct kcds_ht_test_job *job)
 {
 	bool is_new;
 
-	job->value = lsv_ht_insert_or_inc_ref(job->ctx->ht, job->key, &is_new);
+	job->value = kcds_ht_insert_or_inc_ref(job->ctx->ht, job->key, &is_new);
 	job->result = is_new;
 }
 
-void lsv_ht_test_find_fn(struct lsv_ht_test_job *job)
+void kcds_ht_test_find_fn(struct kcds_ht_test_job *job)
 {
-	job->value = lsv_ht_find_value(job->ctx->ht, job->key);
+	job->value = kcds_ht_find_value(job->ctx->ht, job->key);
 }
 
-void lsv_ht_test_remove_fn(struct lsv_ht_test_job *job)
+void kcds_ht_test_remove_fn(struct kcds_ht_test_job *job)
 {
-	job->result = lsv_ht_remove(job->ctx->ht, job->key);
+	job->result = kcds_ht_remove(job->ctx->ht, job->key);
 }
 
-void *lsv_ht_test_insert(struct lsv_ht_test_ctx *ctx, u64 key, bool *is_new)
+void *kcds_ht_test_insert(struct kcds_ht_test_ctx *ctx, u64 key, bool *is_new)
 {
-	struct lsv_ht_test_job *job = lsv_ht_test_job_new(ctx->test);
+	struct kcds_ht_test_job *job = kcds_ht_test_job_new(ctx->test);
 
 	job->key = key;
-	lsv_ht_test_run(ctx, job, lsv_ht_test_insert_fn);
+	kcds_ht_test_run(ctx, job, kcds_ht_test_insert_fn);
 	*is_new = job->result;
 	return job->value;
 }
 
-void *lsv_ht_test_find(struct lsv_ht_test_ctx *ctx, u64 key)
+void *kcds_ht_test_find(struct kcds_ht_test_ctx *ctx, u64 key)
 {
-	struct lsv_ht_test_job *job = lsv_ht_test_job_new(ctx->test);
+	struct kcds_ht_test_job *job = kcds_ht_test_job_new(ctx->test);
 
 	job->key = key;
-	lsv_ht_test_run(ctx, job, lsv_ht_test_find_fn);
+	kcds_ht_test_run(ctx, job, kcds_ht_test_find_fn);
 	return job->value;
 }
 
-bool lsv_ht_test_remove(struct lsv_ht_test_ctx *ctx, u64 key)
+bool kcds_ht_test_remove(struct kcds_ht_test_ctx *ctx, u64 key)
 {
-	struct lsv_ht_test_job *job = lsv_ht_test_job_new(ctx->test);
+	struct kcds_ht_test_job *job = kcds_ht_test_job_new(ctx->test);
 
 	job->key = key;
-	lsv_ht_test_run(ctx, job, lsv_ht_test_remove_fn);
+	kcds_ht_test_run(ctx, job, kcds_ht_test_remove_fn);
 	return job->result;
 }
 
@@ -424,17 +424,17 @@ bool lsv_ht_test_remove(struct lsv_ht_test_ctx *ctx, u64 key)
  * The last put of the value |key| holds, and the remove that goes with it, as a
  * consumer does them. Returns what the remove returned.
  */
-bool lsv_ht_test_release_key(struct lsv_ht_test_ctx *ctx, u64 key)
+bool kcds_ht_test_release_key(struct kcds_ht_test_ctx *ctx, u64 key)
 {
-	struct lsv_ht_test_value *value = lsv_ht_test_find(ctx, key);
+	struct kcds_ht_test_value *value = kcds_ht_test_find(ctx, key);
 
 	KUNIT_ASSERT_NOT_NULL(ctx->test, value);
 	KUNIT_EXPECT_TRUE(ctx->test, refcount_dec_and_test(&value->ref));
-	return lsv_ht_test_remove(ctx, key);
+	return kcds_ht_test_remove(ctx, key);
 }
 
 /* The first |cnt| keys that hash to the bucket of key 1, in list order. */
-void lsv_ht_test_bucket_keys(struct lsv_ht_test_ctx *ctx, u64 *keys, unsigned int cnt)
+void kcds_ht_test_bucket_keys(struct kcds_ht_test_ctx *ctx, u64 *keys, unsigned int cnt)
 {
 	unsigned int bucket = hash_64(1, ctx->ht->bucket_bits);
 	unsigned int n = 0;
@@ -451,17 +451,17 @@ void lsv_ht_test_bucket_keys(struct lsv_ht_test_ctx *ctx, u64 *keys, unsigned in
  * before the traversal reads that cell's next pointer; and a second one on the
  * cell of |park2_key|, when armed.
  */
-void lsv_ht_test_cell_reached_stub(struct lsv_lf_list_node *cell)
+void kcds_ht_test_cell_reached_stub(struct kcds_lf_list_node *cell)
 {
 	struct kunit *test = kunit_get_current_test();
-	struct lsv_ht_test_ctx *ctx;
+	struct kcds_ht_test_ctx *ctx;
 
 	if (!test)
 		return;
 	ctx = test->priv;
 	if (cell->key == ctx->park2_key && atomic_xchg(&ctx->park2_armed, 0)) {
 		complete(&ctx->parked2);
-		lsv_ht_test_op_wait(&ctx->release2);
+		kcds_ht_test_op_wait(&ctx->release2);
 		return;
 	}
 	if (cell->key != ctx->park_key || !atomic_xchg(&ctx->park_armed, 0))
@@ -469,14 +469,14 @@ void lsv_ht_test_cell_reached_stub(struct lsv_lf_list_node *cell)
 
 	WRITE_ONCE(ctx->held_cell, cell);
 	complete(&ctx->parked);
-	lsv_ht_test_op_wait(&ctx->release);
+	kcds_ht_test_op_wait(&ctx->release);
 }
 
 /* Parks an insertion once, right before it links its cell. */
-void lsv_ht_test_cell_linking_stub(struct lsv_lf_list_node *cell)
+void kcds_ht_test_cell_linking_stub(struct kcds_lf_list_node *cell)
 {
 	struct kunit *test = kunit_get_current_test();
-	struct lsv_ht_test_ctx *ctx;
+	struct kcds_ht_test_ctx *ctx;
 
 	if (!test)
 		return;
@@ -485,11 +485,11 @@ void lsv_ht_test_cell_linking_stub(struct lsv_lf_list_node *cell)
 		return;
 
 	complete(&ctx->link_parked);
-	lsv_ht_test_op_wait(&ctx->link_release);
+	kcds_ht_test_op_wait(&ctx->link_release);
 }
 
 /* Starts a lookup of |key| on worker 1 and waits until it parks on |park_key|. */
-void lsv_ht_test_park_lookup(struct lsv_ht_test_ctx *ctx, struct lsv_ht_test_job *job,
+void kcds_ht_test_park_lookup(struct kcds_ht_test_ctx *ctx, struct kcds_ht_test_job *job,
 			     u64 park_key, u64 key)
 {
 	init_completion(&ctx->parked);
@@ -497,13 +497,13 @@ void lsv_ht_test_park_lookup(struct lsv_ht_test_ctx *ctx, struct lsv_ht_test_job
 	ctx->park_key = park_key;
 	atomic_set(&ctx->park_armed, 1);
 	kunit_activate_static_stub(ctx->test, ht_kunit_cell_reached,
-				   lsv_ht_test_cell_reached_stub);
+				   kcds_ht_test_cell_reached_stub);
 	job->key = key;
 	job->stub_visible = true;
-	lsv_ht_test_job_start(ctx, job, 0, 1, lsv_ht_test_find_fn);
+	kcds_ht_test_job_start(ctx, job, 0, 1, kcds_ht_test_find_fn);
 	KUNIT_ASSERT_TRUE(ctx->test,
 			  wait_for_completion_timeout(&ctx->parked,
-						      msecs_to_jiffies(LSV_HT_TEST_WAIT_MS)));
+						      msecs_to_jiffies(KCDS_HT_TEST_WAIT_MS)));
 }
 
 /*
@@ -511,14 +511,14 @@ void lsv_ht_test_park_lookup(struct lsv_ht_test_ctx *ctx, struct lsv_ht_test_job
  * participants scan their buffers, and the cells come back on their workers,
  * for a later insertion. Returns the value pinned, or NULL if none came.
  */
-struct lsv_ht_test_value *lsv_ht_test_insert_eventually(struct lsv_ht_test_ctx *ctx, u64 key)
+struct kcds_ht_test_value *kcds_ht_test_insert_eventually(struct kcds_ht_test_ctx *ctx, u64 key)
 {
-	struct lsv_ht_test_value *value;
+	struct kcds_ht_test_value *value;
 	unsigned int n;
 	bool is_new;
 
 	for (n = 0; n < 1000; n++) {
-		value = lsv_ht_test_insert(ctx, key, &is_new);
+		value = kcds_ht_test_insert(ctx, key, &is_new);
 		if (value)
 			return value;
 		usleep_range(1000, 2000);
@@ -534,13 +534,13 @@ struct lsv_ht_test_value *lsv_ht_test_insert_eventually(struct lsv_ht_test_ctx *
  * and leaves the chain; one that still has any was never dropped, so it is
  * still in the table beside the new one.
  */
-unsigned int lsv_ht_test_value_published(struct lsv_ht_test_ctx *ctx,
-					 struct lsv_ht_test_value *value)
+unsigned int kcds_ht_test_value_published(struct kcds_ht_test_ctx *ctx,
+					 struct kcds_ht_test_value *value)
 {
-	struct list_head *chain = &ctx->live_by_key[hash_64(value->key, LSV_HT_TEST_KEY_BITS)];
+	struct list_head *chain = &ctx->live_by_key[hash_64(value->key, KCDS_HT_TEST_KEY_BITS)];
 	unsigned int live = 0;
-	struct lsv_ht_test_value *other;
-	struct lsv_ht_test_value *tmp;
+	struct kcds_ht_test_value *other;
+	struct kcds_ht_test_value *tmp;
 
 	spin_lock(&ctx->values_lock);
 	list_for_each_entry_safe(other, tmp, chain, key_link) {
@@ -556,10 +556,10 @@ unsigned int lsv_ht_test_value_published(struct lsv_ht_test_ctx *ctx,
 }
 
 /* Values some reference is still held on; once every job has put its pins, none. */
-unsigned int lsv_ht_test_values_held(struct lsv_ht_test_ctx *ctx)
+unsigned int kcds_ht_test_values_held(struct kcds_ht_test_ctx *ctx)
 {
 	unsigned int held = 0;
-	struct lsv_ht_test_value *value;
+	struct kcds_ht_test_value *value;
 
 	spin_lock(&ctx->values_lock);
 	list_for_each_entry(value, &ctx->values, link)
@@ -570,7 +570,7 @@ unsigned int lsv_ht_test_values_held(struct lsv_ht_test_ctx *ctx)
 }
 
 /* The seed of a randomized case: the module parameter, or a fresh one. */
-u64 lsv_ht_test_seed_get(struct kunit *test)
+u64 kcds_ht_test_seed_get(struct kunit *test)
 {
 	u64 seed = ht_test_seed ? ht_test_seed : get_random_u64();
 
@@ -578,15 +578,15 @@ u64 lsv_ht_test_seed_get(struct kunit *test)
 	return seed;
 }
 
-static int ht_test_create_table(struct lsv_ht_test_ctx *ctx, u64 size, int cells,
-				int reserve, const struct lsv_lf_list_ops *ops)
+static int ht_test_create_table(struct kcds_ht_test_ctx *ctx, u64 size, int cells,
+				int reserve, const struct kcds_lf_list_ops *ops)
 {
 	ctx->nodes_max = cells;
-#if LSV_HT_HAS_RECOVERY
+#if KCDS_HT_HAS_RECOVERY
 	ctx->recovery_max = reserve;
 #endif
 	ctx->norefs = !ops->value_get;
-	ctx->ht = lsv_ht_alloc_and_init(size, ctx, ops);
+	ctx->ht = kcds_ht_alloc_and_init(size, ctx, ops);
 	if (IS_ERR(ctx->ht)) {
 		int rc = PTR_ERR(ctx->ht);
 
@@ -596,42 +596,42 @@ static int ht_test_create_table(struct lsv_ht_test_ctx *ctx, u64 size, int cells
 	return 0;
 }
 
-int lsv_ht_test_create_table_ops(struct lsv_ht_test_ctx *ctx, u64 size, int cells,
-				 const struct lsv_lf_list_ops *ops)
+int kcds_ht_test_create_table_ops(struct kcds_ht_test_ctx *ctx, u64 size, int cells,
+				 const struct kcds_lf_list_ops *ops)
 {
 	return ht_test_create_table(ctx, size, cells, 0, ops);
 }
 
-int lsv_ht_test_create_table(struct lsv_ht_test_ctx *ctx, u64 size, int cells)
+int kcds_ht_test_create_table(struct kcds_ht_test_ctx *ctx, u64 size, int cells)
 {
-	return ht_test_create_table(ctx, size, cells, 0, &g_lsv_ht_test_ops);
+	return ht_test_create_table(ctx, size, cells, 0, &g_kcds_ht_test_ops);
 }
 
 /*
  * A table whose node_copy() may take |reserve| cells on top of the pool of
  * |cells|; a table without recovery has no node_copy(), and no use for them.
  */
-int lsv_ht_test_create_table_reserve(struct lsv_ht_test_ctx *ctx, u64 size, int cells,
+int kcds_ht_test_create_table_reserve(struct kcds_ht_test_ctx *ctx, u64 size, int cells,
 				     int reserve)
 {
-	return ht_test_create_table(ctx, size, cells, reserve, &g_lsv_ht_test_ops);
+	return ht_test_create_table(ctx, size, cells, reserve, &g_kcds_ht_test_ops);
 }
 
 /*
  * Opens every gate a job may be parked on and waits for the jobs; true when
- * every one is over within LSV_HT_TEST_WAIT_MS. A test that failed an assertion
+ * every one is over within KCDS_HT_TEST_WAIT_MS. A test that failed an assertion
  * may have left a job parked, and a stub that parks later passes straight
  * through an open gate.
  */
-bool lsv_ht_test_join(struct lsv_ht_test_ctx *ctx)
+bool kcds_ht_test_join(struct kcds_ht_test_ctx *ctx)
 {
-	unsigned long deadline = jiffies + msecs_to_jiffies(LSV_HT_TEST_WAIT_MS);
+	unsigned long deadline = jiffies + msecs_to_jiffies(KCDS_HT_TEST_WAIT_MS);
 
 	complete_all(&ctx->release);
 	complete_all(&ctx->link_release);
 	complete_all(&ctx->release2);
 	complete_all(&ctx->hold_release);
-#if LSV_HT_HAS_RECOVERY
+#if KCDS_HT_HAS_RECOVERY
 	complete_all(&ctx->record_release);
 	complete_all(&ctx->begin_release);
 #endif
@@ -641,9 +641,9 @@ bool lsv_ht_test_join(struct lsv_ht_test_ctx *ctx)
 	return !atomic_read(&ctx->jobs_running);
 }
 
-int lsv_ht_test_init(struct kunit *test)
+int kcds_ht_test_init(struct kunit *test)
 {
-	struct lsv_ht_test_ctx *ctx;
+	struct kcds_ht_test_ctx *ctx;
 	unsigned int i;
 
 	ctx = kunit_kzalloc(test, sizeof(*ctx), GFP_KERNEL);
@@ -662,7 +662,7 @@ int lsv_ht_test_init(struct kunit *test)
 	init_completion(&ctx->link_release);
 	init_completion(&ctx->parked2);
 	init_completion(&ctx->release2);
-#if LSV_HT_HAS_RECOVERY
+#if KCDS_HT_HAS_RECOVERY
 	init_completion(&ctx->record_parked);
 	init_completion(&ctx->record_release);
 	init_completion(&ctx->begin_parked);
@@ -674,11 +674,11 @@ int lsv_ht_test_init(struct kunit *test)
 	INIT_LIST_HEAD(&ctx->quarantine);
 	INIT_LIST_HEAD(&ctx->reusable);
 	test->priv = ctx;
-	WRITE_ONCE(g_lsv_ht_test_ctx, ctx);
-	WRITE_ONCE(g_lsv_ht_kunit_cell_check, ht_test_cell_check);
+	WRITE_ONCE(g_kcds_ht_test_ctx, ctx);
+	WRITE_ONCE(g_kcds_ht_kunit_cell_check, ht_test_cell_check);
 
-	for (i = 0; i < LSV_HT_TEST_WQ_CNT; i++) {
-		ctx->wq[i] = lsv_shard_wq_create(0, cpu_online_mask, "kunit-ht%u", i);
+	for (i = 0; i < KCDS_HT_TEST_WQ_CNT; i++) {
+		ctx->wq[i] = kcds_shard_wq_create(0, cpu_online_mask, "kunit-ht%u", i);
 		if (IS_ERR(ctx->wq[i])) {
 			int rc = PTR_ERR(ctx->wq[i]);
 
@@ -691,13 +691,13 @@ int lsv_ht_test_init(struct kunit *test)
 	return 0;
 }
 
-void lsv_ht_test_exit(struct kunit *test)
+void kcds_ht_test_exit(struct kunit *test)
 {
-	struct lsv_ht_test_ctx *ctx = test->priv;
-	struct lsv_ht_test_value *value;
-	struct lsv_ht_test_value *tmp;
-	struct lsv_ht_test_cell *cell;
-	struct lsv_ht_test_cell *next;
+	struct kcds_ht_test_ctx *ctx = test->priv;
+	struct kcds_ht_test_value *value;
+	struct kcds_ht_test_value *tmp;
+	struct kcds_ht_test_cell *cell;
+	struct kcds_ht_test_cell *next;
 	unsigned long deadline;
 	unsigned int i;
 
@@ -711,18 +711,18 @@ void lsv_ht_test_exit(struct kunit *test)
 	 * job would go on using, and destroying its queue would wait for it
 	 * anyway. Only the timeout of the test runner ends such a hang.
 	 */
-	KUNIT_EXPECT_TRUE_MSG(test, lsv_ht_test_join(ctx),
+	KUNIT_EXPECT_TRUE_MSG(test, kcds_ht_test_join(ctx),
 			      "a job is stuck in the table: waiting for it without a bound");
 	while (atomic_read(&ctx->jobs_running))
 		usleep_range(10000, 11000);
 
 	/*
-	 * The table goes first, while the workers still run: lsv_ht_free()
+	 * The table goes first, while the workers still run: kcds_ht_free()
 	 * waits for the reclaim requests queued on them, which a destroyed
 	 * queue would never run. A request that does not run is reported the
 	 * same way as a job.
 	 */
-	deadline = jiffies + msecs_to_jiffies(LSV_HT_TEST_WAIT_MS);
+	deadline = jiffies + msecs_to_jiffies(KCDS_HT_TEST_WAIT_MS);
 	while (ctx->ht && ht_kunit_reclaim_requests_pending(ctx->ht) &&
 	       time_before(jiffies, deadline))
 		usleep_range(1000, 2000);
@@ -731,14 +731,14 @@ void lsv_ht_test_exit(struct kunit *test)
 
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->released_held), 0);
 	WRITE_ONCE(ctx->tearing_down, true);
-	lsv_ht_free(ctx->ht);
+	kcds_ht_free(ctx->ht);
 
-	for (i = 0; i < LSV_HT_TEST_WQ_CNT; i++)
-		lsv_shard_wq_destroy(ctx->wq[i]);
-	WRITE_ONCE(g_lsv_ht_kunit_cell_check, NULL);
-	WRITE_ONCE(g_lsv_ht_test_ctx, NULL);
+	for (i = 0; i < KCDS_HT_TEST_WQ_CNT; i++)
+		kcds_shard_wq_destroy(ctx->wq[i]);
+	WRITE_ONCE(g_kcds_ht_kunit_cell_check, NULL);
+	WRITE_ONCE(g_kcds_ht_test_ctx, NULL);
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), 0);
-#if LSV_HT_HAS_RECOVERY
+#if KCDS_HT_HAS_RECOVERY
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->fallback_live), 0);
 #endif
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->sentinel_calls), 0);

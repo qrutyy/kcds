@@ -12,15 +12,15 @@
 
 #include "shard_wq.h"
 
-#define LSV_SHARD_WQ_NAME_SIZE	32
+#define KCDS_SHARD_WQ_NAME_SIZE	32
 
 /*
  * The kthread_worker is embedded rather than made by kthread_create_worker_*(),
  * so that the worker a thread runs is a container_of() away from kthread_data().
  */
-struct lsv_shard_wq_worker {
+struct kcds_shard_wq_worker {
 	struct kthread_worker kw;
-	struct lsv_shard_wq *wq;
+	struct kcds_shard_wq *wq;
 	/* NULL until the thread is created; kw.task is set by the thread itself */
 	struct task_struct *task;
 	unsigned int cpu_num;
@@ -28,26 +28,26 @@ struct lsv_shard_wq_worker {
 	bool registered;
 };
 
-struct lsv_shard_wq {
-	char name[LSV_SHARD_WQ_NAME_SIZE];
+struct kcds_shard_wq {
+	char name[KCDS_SHARD_WQ_NAME_SIZE];
 	cpumask_var_t cpumask;
 
 	int cpu_cnt;
-	struct lsv_shard_wq_worker **worker_map;
+	struct kcds_shard_wq_worker **worker_map;
 
 	int worker_cnt;
-	struct lsv_shard_wq_worker workers[] __counted_by(worker_cnt);
+	struct kcds_shard_wq_worker workers[] __counted_by(worker_cnt);
 };
 
 /* every running worker by its module-wide id */
-static DEFINE_XARRAY(g_lsv_shard_wq_workers);
+static DEFINE_XARRAY(g_kcds_shard_wq_workers);
 
 /* Zero-initialized storage is a valid atomic_t holding 0. */
-static atomic_t g_lsv_shard_wq_worker_id_next;
+static atomic_t g_kcds_shard_wq_worker_id_next;
 
-void lsv_shard_wq_work_run(struct kthread_work *kwork)
+void kcds_shard_wq_work_run(struct kthread_work *kwork)
 {
-	struct lsv_shard_wq_work *work = container_of(kwork, struct lsv_shard_wq_work, work);
+	struct kcds_shard_wq_work *work = container_of(kwork, struct kcds_shard_wq_work, work);
 
 	work->func(work);
 }
@@ -56,19 +56,19 @@ void lsv_shard_wq_work_run(struct kthread_work *kwork)
  * kthread_worker_fn() under a name of our own, so that a thread of ours is told
  * apart from any other kthread_worker by its thread function alone.
  */
-static int lsv_shard_wq_worker_fn(void *kw)
+static int kcds_shard_wq_worker_fn(void *kw)
 {
 	return kthread_worker_fn(kw);
 }
 
-static int worker_run(struct lsv_shard_wq_worker *worker, const char *name, unsigned int cpu)
+static int worker_run(struct kcds_shard_wq_worker *worker, const char *name, unsigned int cpu)
 {
 	struct task_struct *task;
 
 	kthread_init_worker(&worker->kw);
 
-	task = kthread_create_on_node(lsv_shard_wq_worker_fn, &worker->kw, cpu_to_node(cpu),
-				      "lsv-%s/%u", name, cpu);
+	task = kthread_create_on_node(kcds_shard_wq_worker_fn, &worker->kw, cpu_to_node(cpu),
+				      "kcds-%s/%u", name, cpu);
 	if (IS_ERR(task))
 		return PTR_ERR(task);
 
@@ -82,7 +82,7 @@ static int worker_run(struct lsv_shard_wq_worker *worker, const char *name, unsi
 }
 
 /* A stopping kthread_worker drops what is still queued: run it first. */
-static void worker_stop(struct lsv_shard_wq_worker *worker)
+static void worker_stop(struct kcds_shard_wq_worker *worker)
 {
 	if (!worker->task)
 		return;
@@ -91,24 +91,24 @@ static void worker_stop(struct lsv_shard_wq_worker *worker)
 	kthread_stop(worker->task);
 }
 
-unsigned int lsv_shard_wq_worker_id(const struct lsv_shard_wq_worker *worker)
+unsigned int kcds_shard_wq_worker_id(const struct kcds_shard_wq_worker *worker)
 {
 	return worker->id;
 }
 
-unsigned int lsv_shard_wq_worker_id_limit(void)
+unsigned int kcds_shard_wq_worker_id_limit(void)
 {
-	return atomic_read(&g_lsv_shard_wq_worker_id_next);
+	return atomic_read(&g_kcds_shard_wq_worker_id_next);
 }
 
-struct lsv_shard_wq_worker *lsv_shard_wq_worker_by_id(unsigned int id)
+struct kcds_shard_wq_worker *kcds_shard_wq_worker_by_id(unsigned int id)
 {
-	return xa_load(&g_lsv_shard_wq_workers, id);
+	return xa_load(&g_kcds_shard_wq_workers, id);
 }
 
-bool lsv_shard_wq_queue_work_by_id(unsigned int id, struct lsv_shard_wq_work *work)
+bool kcds_shard_wq_queue_work_by_id(unsigned int id, struct kcds_shard_wq_work *work)
 {
-	struct lsv_shard_wq_worker *worker = lsv_shard_wq_worker_by_id(id);
+	struct kcds_shard_wq_worker *worker = kcds_shard_wq_worker_by_id(id);
 
 	if (!worker)
 		return false;
@@ -116,9 +116,9 @@ bool lsv_shard_wq_queue_work_by_id(unsigned int id, struct lsv_shard_wq_work *wo
 	return kthread_queue_work(&worker->kw, &work->work);
 }
 
-bool lsv_shard_wq_queue_work_current(struct lsv_shard_wq_work *work)
+bool kcds_shard_wq_queue_work_current(struct kcds_shard_wq_work *work)
 {
-	struct lsv_shard_wq_worker *worker = lsv_shard_wq_current_worker();
+	struct kcds_shard_wq_worker *worker = kcds_shard_wq_current_worker();
 
 	if (!worker)
 		return false;
@@ -127,12 +127,12 @@ bool lsv_shard_wq_queue_work_current(struct lsv_shard_wq_work *work)
 }
 
 
-static struct lsv_shard_wq *wq_create(const struct cpumask *cpumask, const char *name)
+static struct kcds_shard_wq *wq_create(const struct cpumask *cpumask, const char *name)
 {
-	struct lsv_shard_wq_worker *worker;
+	struct kcds_shard_wq_worker *worker;
 	int worker_cnt;
 	unsigned int cpu;
-	struct lsv_shard_wq *wq;
+	struct kcds_shard_wq *wq;
 	int i, rc;
 
 	worker_cnt = cpumask_weight(cpumask);
@@ -165,16 +165,16 @@ static struct lsv_shard_wq *wq_create(const struct cpumask *cpumask, const char 
 
 		rc = worker_run(worker, wq->name, cpu);
 		if (unlikely(rc)) {
-			pr_err("lsv: wq %s: failed to run a worker on cpu %u, rc=%d\n",
+			pr_err("kcds: wq %s: failed to run a worker on cpu %u, rc=%d\n",
 			       wq->name, cpu, rc);
 			goto out_err;
 		}
 
 		/* Ids are never reused: queues are created at module setup. */
-		worker->id = atomic_fetch_inc(&g_lsv_shard_wq_worker_id_next);
-		rc = xa_insert(&g_lsv_shard_wq_workers, worker->id, worker, GFP_KERNEL);
+		worker->id = atomic_fetch_inc(&g_kcds_shard_wq_worker_id_next);
+		rc = xa_insert(&g_kcds_shard_wq_workers, worker->id, worker, GFP_KERNEL);
 		if (unlikely(rc)) {
-			pr_err("lsv: wq %s: failed to register worker id=%u, rc=%d\n",
+			pr_err("kcds: wq %s: failed to register worker id=%u, rc=%d\n",
 			       wq->name, worker->id, rc);
 			goto out_err;
 		}
@@ -186,16 +186,16 @@ static struct lsv_shard_wq *wq_create(const struct cpumask *cpumask, const char 
 	return wq;
 
 out_err:
-	lsv_shard_wq_destroy(wq);
+	kcds_shard_wq_destroy(wq);
 	return ERR_PTR(rc);
 }
 
-struct lsv_shard_wq *
-lsv_shard_wq_create(int worker_cnt, const struct cpumask *cpumask, const char *namefmt, ...)
+struct kcds_shard_wq *
+kcds_shard_wq_create(int worker_cnt, const struct cpumask *cpumask, const char *namefmt, ...)
 {
-	char name[LSV_SHARD_WQ_NAME_SIZE];
+	char name[KCDS_SHARD_WQ_NAME_SIZE];
 	cpumask_var_t cur_cpumask;
-	struct lsv_shard_wq *wq;
+	struct kcds_shard_wq *wq;
 	int max_active;
 	va_list args;
 
@@ -223,9 +223,9 @@ lsv_shard_wq_create(int worker_cnt, const struct cpumask *cpumask, const char *n
 	return wq;
 }
 
-void lsv_shard_wq_destroy(struct lsv_shard_wq *wq)
+void kcds_shard_wq_destroy(struct kcds_shard_wq *wq)
 {
-	struct lsv_shard_wq_worker *worker;
+	struct kcds_shard_wq_worker *worker;
 	int i;
 
 	if (IS_ERR_OR_NULL(wq))
@@ -236,7 +236,7 @@ void lsv_shard_wq_destroy(struct lsv_shard_wq *wq)
 
 		/* a worker that never ran has no thread and no id */
 		if (worker->registered)
-			xa_erase(&g_lsv_shard_wq_workers, worker->id);
+			xa_erase(&g_kcds_shard_wq_workers, worker->id);
 		worker_stop(worker);
 	}
 
@@ -245,7 +245,7 @@ void lsv_shard_wq_destroy(struct lsv_shard_wq *wq)
 	vfree(wq);
 }
 
-struct lsv_shard_wq_worker *lsv_shard_wq_map(struct lsv_shard_wq *wq, const struct cpumask *cpumask,
+struct kcds_shard_wq_worker *kcds_shard_wq_map(struct kcds_shard_wq *wq, const struct cpumask *cpumask,
 			      unsigned int cpu)
 {
 	if (!cpumask)
@@ -257,7 +257,7 @@ struct lsv_shard_wq_worker *lsv_shard_wq_map(struct lsv_shard_wq *wq, const stru
 	return wq->worker_map[cpu];
 }
 
-void lsv_shard_wq_flush(struct lsv_shard_wq *wq)
+void kcds_shard_wq_flush(struct kcds_shard_wq *wq)
 {
 	int i;
 
@@ -266,10 +266,10 @@ void lsv_shard_wq_flush(struct lsv_shard_wq *wq)
 			kthread_flush_worker(&wq->workers[i].kw);
 }
 
-struct lsv_shard_wq_worker *lsv_shard_wq_current_worker(void)
+struct kcds_shard_wq_worker *kcds_shard_wq_current_worker(void)
 {
-	if (!in_task() || kthread_func(current) != lsv_shard_wq_worker_fn)
+	if (!in_task() || kthread_func(current) != kcds_shard_wq_worker_fn)
 		return NULL;
 
-	return container_of(kthread_data(current), struct lsv_shard_wq_worker, kw);
+	return container_of(kthread_data(current), struct kcds_shard_wq_worker, kw);
 }

@@ -1,5 +1,5 @@
-#ifndef _LSV_DTA_H
-#define _LSV_DTA_H
+#ifndef _KCDS_DTA_H
+#define _KCDS_DTA_H
 
 /*
  * Internals shared by the reclamation (dta.c) and the table (ht_dta.c), which
@@ -16,7 +16,7 @@
 #include "ht_dta.h"
 #include "wq/wq.h"
 
-#define LSV_DTA_ANCHOR_THRESHOLD	5	/* drop an anchor every N live cells */
+#define KCDS_DTA_ANCHOR_THRESHOLD	5	/* drop an anchor every N live cells */
 
 /*
  * Cells worth keeping per participant for node_copy(), out of reach of
@@ -27,15 +27,15 @@
  * be undone, so a recovery that cannot copy cannot finish -- and until it
  * does, the participant it answers keeps the reclamation bounds of the whole
  * table where they are. No number of cells covers every range: besides the
- * anchor and the LSV_DTA_ANCHOR_THRESHOLD cells older than the stalled
+ * anchor and the KCDS_DTA_ANCHOR_THRESHOLD cells older than the stalled
  * operation, it holds every cell inserted into it while that operation
  * stalled. Nor do the cells a recovery has spent come back before it is over:
- * the lsvginals it replaced are what the stalled participant may still be
+ * the originals it replaced are what the stalled participant may still be
  * standing on. node_copy() must therefore fall back on an allocator the
  * table cannot fill up once the cells kept for it are gone, and may fail only
  * when that allocator does; a recovery it failed is tried again later.
  */
-#define LSV_DTA_SPARE_CELLS		(2 * LSV_DTA_ANCHOR_THRESHOLD)
+#define KCDS_DTA_SPARE_CELLS		(2 * KCDS_DTA_ANCHOR_THRESHOLD)
 
 /*
  * Cells one pass of a recovery copies at most. A wider range is replaced a
@@ -44,14 +44,14 @@
  *
  * It bounds the copies of a pass, not its walks: every pass still walks the
  * whole range left frozen, and the bucket up to it, so replacing a range of N
- * cells walks about N * N / (2 * LSV_DTA_SPARE_LIMIT) of them. A pass that
+ * cells walks about N * N / (2 * KCDS_DTA_SPARE_LIMIT) of them. A pass that
  * resumes where the last one stopped is a follow-up.
  */
-#define LSV_DTA_SPARE_LIMIT		(4 * LSV_DTA_SPARE_CELLS)
+#define KCDS_DTA_SPARE_LIMIT		(4 * KCDS_DTA_SPARE_CELLS)
 
-#define LSV_DTA_RETIRE_THRESHOLD	3	/* scan the buffer after N retires */
-#define LSV_DTA_RECLAIM_BUDGET		32	/* cells examined by one scan */
-#define LSV_DTA_RECOVERY_THRESHOLD	256	/* suspect a thread after N blocked scans */
+#define KCDS_DTA_RETIRE_THRESHOLD	3	/* scan the buffer after N retires */
+#define KCDS_DTA_RECLAIM_BUDGET		32	/* cells examined by one scan */
+#define KCDS_DTA_RECOVERY_THRESHOLD	256	/* suspect a thread after N blocked scans */
 /*
  * ... and only once it has held the same timestamp for this long. [DtA]
  * assumes recovery answers a thread failure, "typically very uncommon in real
@@ -59,7 +59,7 @@
  * preempted, and every recovery costs a restarted operation and cells that
  * stay out of reach until the recovery is over.
  */
-#define LSV_DTA_RECOVERY_DELAY_MS	1000
+#define KCDS_DTA_RECOVERY_DELAY_MS	1000
 
 /*
  * Low two bits of anchor_and_flags ([DtA] 3, Figure 1):
@@ -68,28 +68,28 @@
  *   stuck:     IDLE=0, STUCK=1  (suspected by another thread)
  *   recovered: IDLE=1, STUCK=1
  */
-#define LSV_DTA_STUCK_BIT	1ULL
-#define LSV_DTA_IDLE_BIT	2ULL
-#define LSV_DTA_FLAGS_MASK	(LSV_DTA_IDLE_BIT | LSV_DTA_STUCK_BIT)
+#define KCDS_DTA_STUCK_BIT	1ULL
+#define KCDS_DTA_IDLE_BIT	2ULL
+#define KCDS_DTA_FLAGS_MASK	(KCDS_DTA_IDLE_BIT | KCDS_DTA_STUCK_BIT)
 
-#define lsv_dta_af_ptr(af)	((struct lsv_lf_list_node *)((af) & ~LSV_DTA_FLAGS_MASK))
-#define lsv_dta_af_is_idle(af)	(!!((af) & LSV_DTA_IDLE_BIT))
-#define lsv_dta_af_is_stuck(af)	(!!((af) & LSV_DTA_STUCK_BIT))
-#define lsv_dta_af_is_suspected(af)	(!lsv_dta_af_is_idle(af) && lsv_dta_af_is_stuck(af))
-#define lsv_dta_af_is_recovered(af)	(lsv_dta_af_is_idle(af) && lsv_dta_af_is_stuck(af))
-#define lsv_dta_af_make(ptr, idle, stuck)				\
-	((u64)(ptr) | ((idle) ? LSV_DTA_IDLE_BIT : 0ULL)		\
-		    | ((stuck) ? LSV_DTA_STUCK_BIT : 0ULL))
+#define kcds_dta_af_ptr(af)	((struct kcds_lf_list_node *)((af) & ~KCDS_DTA_FLAGS_MASK))
+#define kcds_dta_af_is_idle(af)	(!!((af) & KCDS_DTA_IDLE_BIT))
+#define kcds_dta_af_is_stuck(af)	(!!((af) & KCDS_DTA_STUCK_BIT))
+#define kcds_dta_af_is_suspected(af)	(!kcds_dta_af_is_idle(af) && kcds_dta_af_is_stuck(af))
+#define kcds_dta_af_is_recovered(af)	(kcds_dta_af_is_idle(af) && kcds_dta_af_is_stuck(af))
+#define kcds_dta_af_make(ptr, idle, stuck)				\
+	((u64)(ptr) | ((idle) ? KCDS_DTA_IDLE_BIT : 0ULL)		\
+		    | ((stuck) ? KCDS_DTA_STUCK_BIT : 0ULL))
 
 /*
- * Tags in lsv_lf_list_node::next: 0x1 marks the cell deleted (Harris), 0x2
+ * Tags in kcds_lf_list_node::next: 0x1 marks the cell deleted (Harris), 0x2
  * marks it frozen ([DtA] 4.2). Both must be stripped before dereferencing.
  */
-#define lsv_ht_freeze_node(x)	((struct lsv_lf_list_node *)((uintptr_t)(x) | 0x2UL))
-#define lsv_ht_is_frozen(x)	(!!((uintptr_t)(x) & 0x2UL))
-#define lsv_ht_strip_all(x)	((struct lsv_lf_list_node *)((uintptr_t)(x) & ~0x3UL))
+#define kcds_ht_freeze_node(x)	((struct kcds_lf_list_node *)((uintptr_t)(x) | 0x2UL))
+#define kcds_ht_is_frozen(x)	(!!((uintptr_t)(x) & 0x2UL))
+#define kcds_ht_strip_all(x)	((struct kcds_lf_list_node *)((uintptr_t)(x) & ~0x3UL))
 
-#define LSV_DTA_REC_ALIGN 64
+#define KCDS_DTA_REC_ALIGN 64
 
 /*
  * Per-thread global record ([DtA] Listing 1): readable and CAS-able by every
@@ -99,15 +99,15 @@
  * else's, so a record takes a cache line of its own: two records sharing one
  * would have each owner's CASes invalidate the other's line.
  */
-struct lsv_dta_global_rec {
+struct kcds_dta_global_rec {
 	u64 timestamp;
 	u64 anchor_and_flags;
 	u64 low_timestamp;
-} __aligned(LSV_DTA_REC_ALIGN);
+} __aligned(KCDS_DTA_REC_ALIGN);
 
-static_assert(offsetof(struct lsv_dta_global_rec, timestamp) == 0);
-static_assert(offsetof(struct lsv_dta_global_rec, anchor_and_flags) == 8);
-static_assert(sizeof(struct lsv_dta_global_rec) == LSV_DTA_REC_ALIGN);
+static_assert(offsetof(struct kcds_dta_global_rec, timestamp) == 0);
+static_assert(offsetof(struct kcds_dta_global_rec, anchor_and_flags) == 8);
+static_assert(sizeof(struct kcds_dta_global_rec) == KCDS_DTA_REC_ALIGN);
 /* dta_dwcas() lays the pair out as a little-endian u128 */
 static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
 
@@ -120,9 +120,9 @@ static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
  * stuck or recovered thread may still reach wait in |frozen_head| instead of
  * being rescanned on every pass, and rejoin the queue once no thread is.
  */
-struct lsv_dta_local_rec {
-	struct lsv_lf_list_node *retire_head, *retire_tail;
-	struct lsv_lf_list_node *frozen_head, *frozen_tail;
+struct kcds_dta_local_rec {
+	struct kcds_lf_list_node *retire_head, *retire_tail;
+	struct kcds_lf_list_node *frozen_head, *frozen_tail;
 	u32 retire_cnt;
 	u32 frozen_cnt;
 	u64 min_timestamp;
@@ -138,19 +138,19 @@ struct lsv_dta_local_rec {
 	 * out of cells: the buffer is its owner's alone, so the scan runs on
 	 * the owner's worker, between two of its operations.
 	 */
-	struct lsv_shard_wq_work reclaim_ctx;
+	struct kcds_shard_wq_work reclaim_ctx;
 };
 
 /* The local records and the state they belong to, which a reclaim request needs. */
-struct lsv_dta_local_block {
-	struct lsv_dta_state *dta;
-	struct lsv_dta_local_rec rec[];
+struct kcds_dta_local_block {
+	struct kcds_dta_state *dta;
+	struct kcds_dta_local_rec rec[];
 };
 
-struct lsv_dta_state {
+struct kcds_dta_state {
 	unsigned int nr_threads;
-	struct lsv_dta_global_rec *global;
-	struct lsv_dta_local_rec *local;
+	struct kcds_dta_global_rec *global;
+	struct kcds_dta_local_rec *local;
 
 	/*
 	 * [DtA] 4.5: a retire timestamp computed concurrently with a thread
@@ -163,7 +163,7 @@ struct lsv_dta_state {
 	/* completed recoveries, a diagnostic: every one costs a restart */
 	atomic64_t recovery_cnt;
 
-	/* reclaim requests queued and not run yet; lsv_ht_free() waits for them */
+	/* reclaim requests queued and not run yet; kcds_ht_free() waits for them */
 	atomic_t reclaim_pending;
 
 #if IS_ENABLED(CONFIG_KUNIT)
@@ -174,31 +174,31 @@ struct lsv_dta_state {
 #endif
 
 	/* the table this state reclaims for: its buckets and its entry count */
-	struct lsv_ht *ht;
+	struct kcds_ht *ht;
 	/* the table's tail sentinel, compared against on every step of a walk */
-	struct lsv_lf_list_node *tail;
-	const struct lsv_lf_list_ops *ops;
+	struct kcds_lf_list_node *tail;
+	const struct kcds_lf_list_ops *ops;
 	void *ctx;
 };
 
-static inline struct lsv_lf_list *ht_bucket(const struct lsv_ht *ht, u64 key)
+static inline struct kcds_lf_list *ht_bucket(const struct kcds_ht *ht, u64 key)
 {
 	return &ht->buckets[hash_64(key, ht->bucket_bits)];
 }
 
 /* dta.c */
-u64 dta_calc_max_ts(const struct lsv_dta_state *dta);
-void dta_begin_op(struct lsv_dta_state *dta, int tid, struct lsv_lf_list_node *anchor);
-bool dta_set_anchor(struct lsv_dta_state *dta, int tid, struct lsv_lf_list_node *new_anchor);
-void dta_retire_span(struct lsv_dta_state *dta, int tid,
-		     struct lsv_lf_list_node *first, struct lsv_lf_list_node *last);
-void dta_help_recovery(struct lsv_dta_state *dta, int my_tid);
-void dta_request_reclaim(struct lsv_dta_state *dta, int my_tid);
-struct lsv_dta_state *dta_alloc(struct lsv_ht *ht);
-void dta_free(struct lsv_dta_state *dta, bool own_request);
-int ht_tid(const struct lsv_ht *ht);
-u32 ht_op_end(struct lsv_ht *ht, int tid, bool no_cell);
+u64 dta_calc_max_ts(const struct kcds_dta_state *dta);
+void dta_begin_op(struct kcds_dta_state *dta, int tid, struct kcds_lf_list_node *anchor);
+bool dta_set_anchor(struct kcds_dta_state *dta, int tid, struct kcds_lf_list_node *new_anchor);
+void dta_retire_span(struct kcds_dta_state *dta, int tid,
+		     struct kcds_lf_list_node *first, struct kcds_lf_list_node *last);
+void dta_help_recovery(struct kcds_dta_state *dta, int my_tid);
+void dta_request_reclaim(struct kcds_dta_state *dta, int my_tid);
+struct kcds_dta_state *dta_alloc(struct kcds_ht *ht);
+void dta_free(struct kcds_dta_state *dta, bool own_request);
+int ht_tid(const struct kcds_ht *ht);
+u32 ht_op_end(struct kcds_ht *ht, int tid, bool no_cell);
 /* both: a walk has stepped onto |cell| */
-void ht_cell_reached(struct lsv_lf_list_node *cell);
+void ht_cell_reached(struct kcds_lf_list_node *cell);
 
-#endif /* _LSV_DTA_H */
+#endif /* _KCDS_DTA_H */

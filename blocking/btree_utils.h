@@ -5,7 +5,7 @@
 
 #include <linux/btree.h>
 
-#define LONG_PER_U64 (64 / BITS_PER_LONG) // irrational, bc driver is suitable only for 64bit systems
+#define LONG_PER_U64 (64 / BITS_PER_LONG) // only 64-bit systems are supported
 #define MAX_KEYLEN (2 * LONG_PER_U64)
 
 struct btree {
@@ -29,9 +29,9 @@ struct btree_geo {
  * @param geo - Pointer to the B-tree geometry structure.
  * @param key - Unused parameter (potentially intended for output, but not used).
  *
- * @return The smallest key (sector_t) in the B-tree, or 0 if the tree is empty.
+ * @return The smallest key (u64) in the B-tree, or 0 if the tree is empty.
  */
-sector_t btree_last_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key);
+u64 btree_last_no_rep(struct btree_head *head, struct btree_geo *geo, unsigned long *key);
 
 /**
  * Finds the key-value pair immediately succeeding the given key in the B-tree.

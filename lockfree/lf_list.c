@@ -52,12 +52,12 @@ static void add_to_removed_stack(struct lf_list *list, struct lf_list_node *node
  * Allocates the node and initialises it.
  * Memory allocation fail is handled in callers.
  *
- * @param key - LBA sector_t
- * @param value - pointer to struct (lsbdd_value_redir) with PBA and meta data
+ * @param key - key
+ * @param value - pointer to struct (value) stored under the key
  *
  * @return lf_list_node pointer on success, NULL on error
  */
-static struct lf_list_node *node_alloc(sector_t key, void *value, struct lf_list_node *next, struct kmem_cache *node_cache)
+static struct lf_list_node *node_alloc(u64 key, void *value, struct lf_list_node *next, struct kmem_cache *node_cache)
 {
 	struct lf_list_node *node = kmem_cache_zalloc(node_cache, GFP_KERNEL);
 
@@ -90,9 +90,9 @@ struct lf_list *lf_list_init(struct kmem_cache *list_node_cache)
 	return list;
 }
 
-void lf_list_free(struct lf_list *list, struct kmem_cache *lsbdd_node_cache, struct kmem_cache *lsbdd_value_cache)
+void lf_list_free(struct lf_list *list, struct kmem_cache *node_cache, struct kmem_cache *value_cache)
 {
-	BUG_ON(!list || !lsbdd_node_cache || !lsbdd_value_cache);
+	BUG_ON(!list || !node_cache || !value_cache);
 
 	struct lf_list_node *node = NULL;
 	struct lf_list_node *next = NULL;
@@ -109,11 +109,11 @@ void lf_list_free(struct lf_list *list, struct kmem_cache *lsbdd_node_cache, str
 			pr_warn("%s: Attempting to double-free node %p (key %llu) in main list. Skipping.\n", __func__, node, node->key);
 		} else {
 			if (node->value) {
-				kmem_cache_free(lsbdd_value_cache, node->value);
+				kmem_cache_free(value_cache, node->value);
 				node->value = NULL;
 			}
 			pr_debug("%s: Freeing node %p (key %llu) from main list\n", __func__, node, node->key);
-			kmem_cache_free(lsbdd_node_cache, node);
+			kmem_cache_free(node_cache, node);
 			last_freed_node_addr = node;
 		}
 		node = next;
@@ -132,12 +132,12 @@ void lf_list_free(struct lf_list *list, struct kmem_cache *lsbdd_node_cache, str
 				node->key);
 		} else {
 			if (node->value) {
-				kmem_cache_free(lsbdd_value_cache, node->value);
+				kmem_cache_free(value_cache, node->value);
 				node->value = NULL;
 				pr_debug("Freed value\n");
 			}
 			pr_debug("%s: Freeing node %p (key %llu) from removed_stack\n", __func__, node, node->key);
-			kmem_cache_free(lsbdd_node_cache, node);
+			kmem_cache_free(node_cache, node);
 			last_freed_node_addr = node;
 		}
 		node = next;
@@ -147,7 +147,7 @@ void lf_list_free(struct lf_list *list, struct kmem_cache *lsbdd_node_cache, str
 	if (list->head) {
 		pr_debug("%s: Freeing head node %p\n", __func__, list->head);
 		if (list->head != last_freed_node_addr) { // Check before freeing head
-			kmem_cache_free(lsbdd_node_cache, list->head);
+			kmem_cache_free(node_cache, list->head);
 			last_freed_node_addr = list->head;
 		} else {
 			pr_warn("%s: Head node %p already freed. Skipping.\n", __func__, list->head);
@@ -157,7 +157,7 @@ void lf_list_free(struct lf_list *list, struct kmem_cache *lsbdd_node_cache, str
 	if (list->tail) {
 		pr_debug("%s: Freeing tail node %p\n", __func__, list->tail);
 		if (list->tail != last_freed_node_addr) { // Check before freeing tail
-			kmem_cache_free(lsbdd_node_cache, list->tail);
+			kmem_cache_free(node_cache, list->tail);
 			// last_freed_node_addr = list->tail; // Not strictly needed after this
 		} else {
 			pr_warn("%s: Tail node %p already freed. Skipping.\n", __func__, list->tail);
@@ -172,7 +172,7 @@ void lf_list_free(struct lf_list *list, struct kmem_cache *lsbdd_node_cache, str
 	//pr_info("Linked list cleanup finished.\n");
 }
 
-struct lf_list_node *lf_list_lookup(struct lf_list *list, sector_t key, struct lf_list_node **left_node_out)
+struct lf_list_node *lf_list_lookup(struct lf_list *list, u64 key, struct lf_list_node **left_node_out)
 {
 	struct lf_list_node *left_node_next_snap = NULL; // Used for detecting the concurrent modifications of the "window"
 	struct lf_list_node *right_node = NULL;
@@ -230,7 +230,7 @@ retry_search_outer:
 	right_node = t;
 
 	pr_debug("%s: Inner loop finished. right_node=%p (key %llu). Final left_node=%p, left_next_snap=%p\n", __func__, right_node,
-		 right_node != list->tail ? right_node->key : (sector_t)-1, *left_node_out, left_node_next_snap);
+		 right_node != list->tail ? right_node->key : (u64)-1, *left_node_out, left_node_next_snap);
 
 	// Corruption checks
 
@@ -244,7 +244,7 @@ retry_search_outer:
 			goto retry_search_outer;
 		}
 		pr_debug("%s: Success. Returning right_node %p (key %llu).\n", __func__, right_node,
-			 right_node != list->tail ? right_node->key : (sector_t)-1);
+			 right_node != list->tail ? right_node->key : (u64)-1);
 		return right_node;
 	}
 	/** Window is dirty.
@@ -279,7 +279,7 @@ retry_search_outer:
 	return NULL;
 }
 
-struct lf_list_node *lf_list_add(struct lf_list *list, sector_t key, void *val, struct kmem_cache *list_node_cache)
+struct lf_list_node *lf_list_add(struct lf_list *list, u64 key, void *val, struct kmem_cache *list_node_cache)
 {
 	struct lf_list_node *left = NULL, *right = NULL;
 	struct lf_list_node *new_node = NULL;
@@ -309,7 +309,7 @@ struct lf_list_node *lf_list_add(struct lf_list *list, sector_t key, void *val, 
 	return new_node;
 }
 
-bool lf_list_remove(struct lf_list *list, sector_t key)
+bool lf_list_remove(struct lf_list *list, u64 key)
 {
 	struct lf_list_node *left = NULL;
 	while (1) {

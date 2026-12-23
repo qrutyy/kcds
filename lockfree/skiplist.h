@@ -5,7 +5,7 @@
 
 #include <linux/module.h>
 
-#define HEAD_KEY ((sector_t)0)
+#define HEAD_KEY ((u64)0)
 #define HEAD_VALUE NULL
 #define MAX_LVL 24
 
@@ -13,7 +13,7 @@
 enum unlink { FORCE_UNLINK, ASSIST_UNLINK, DONT_UNLINK };
 
 struct skiplist_node {
-	sector_t key;
+	u64 key;
 	void *value;
 	u32 height;
 	struct skiplist_node *removed_link;
@@ -23,31 +23,31 @@ struct skiplist_node {
 struct skiplist {
 	struct skiplist_node *head;
 	atomic64_t max_lvl; // max historic number of levels
-	sector_t last_key;
+	u64 last_key;
 	atomic64_t removed_stack_head;
 };
 
 /**
  * Simply initialises the skiplist.
- * Allocates it using cache (lsbdd_node_cache).
+ * Allocates it using cache (node_cache).
  * Adds two-side guards in skiplist.
  *
- * @param lsbdd_node_cache - lsbdd_node_cache
+ * @param node_cache - node_cache
  *
  * @return skiplist general structure
  */
-struct skiplist *skiplist_init(struct kmem_cache *lsbdd_node_cache);
+struct skiplist *skiplist_init(struct kmem_cache *node_cache);
 
 /**
  * Searches for node with similar key in provided skiplist.
  * !Note: uses find_preds underneath, does not unlink the nodes.
  *
  * @param sl - skiplist to search in
- * @param key - LBA sector
+ * @param key - key
  *
  * @return node on success, NULL on fail
  */
-struct skiplist_node *skiplist_find_node(struct skiplist *sl, sector_t key);
+struct skiplist_node *skiplist_find_node(struct skiplist *sl, u64 key);
 
 /**
  * Frees the allocated resources of skiplist.
@@ -57,25 +57,25 @@ struct skiplist_node *skiplist_find_node(struct skiplist *sl, sector_t key);
  * - freeing the guards
  *
  * @param sl - skiplist structure
- * @param lsbdd_node_cache
- * @param lsbdd_value_cache
+ * @param node_cache
+ * @param value_cache
  *
  * @return void
  */
-void skiplist_free(struct skiplist *sl, struct kmem_cache *lsbdd_node_cache, struct kmem_cache *lsbdd_value_cache);
+void skiplist_free(struct skiplist *sl, struct kmem_cache *node_cache, struct kmem_cache *value_cache);
 
 /**
  * Inserts node with key-value data into the skiplist.
  *
  * @param sl - skiplist structure
- * @param key - LBA sector
- * @param value - pointer to struct (lsbdd_value_redir) with PBA and meta data
- * @param lsbdd_node_cache
- * @param lsbdd_value_cache
+ * @param key - key
+ * @param value - pointer to struct (value) stored under the key
+ * @param node_cache
+ * @param value_cache
  *
  * @return inserted node on success, NULL on fail
  */
-struct skiplist_node *skiplist_insert(struct skiplist *sl, sector_t key, void *value, struct kmem_cache *lsbdd_node_cache, struct kmem_cache *lsbdd_value_cache);
+struct skiplist_node *skiplist_insert(struct skiplist *sl, u64 key, void *value, struct kmem_cache *node_cache, struct kmem_cache *value_cache);
 
 /**
  * Logically removes the node from the structure.
@@ -83,30 +83,30 @@ struct skiplist_node *skiplist_insert(struct skiplist *sl, sector_t key, void *v
  * and future skiplist_free call.
  *
  * @param sl - skiplist
- * @param key - LBA sector
- * @param lsbdd_value_cache
+ * @param key - key
+ * @param value_cache
  *
  * @return void
  */
-void skiplist_remove(struct skiplist *sl, sector_t key, struct kmem_cache *lsbdd_value_cache);
+void skiplist_remove(struct skiplist *sl, u64 key, struct kmem_cache *value_cache);
 
 /**
  * Searches for node with maximum key being smaller than provided one.
  *
  * @param sl - skiplist
- * @param key - LBA sector
+ * @param key - key
  * @param prev_key - pointer to prev_key
  *
  * @return node on success (with provided key), NULL on fail
  * !Note: also writes in prev_key the found node's key
  */
-struct skiplist_node *skiplist_prev(struct skiplist *sl, sector_t key, sector_t *prev_key);
+struct skiplist_node *skiplist_prev(struct skiplist *sl, u64 key, u64 *prev_key);
 
 /**
  * Simply returns the last_key from skiplist.
  * It is stored in the general structure.
  */
-sector_t skiplist_last(struct skiplist *sl);
+u64 skiplist_last(struct skiplist *sl);
 
 // Checks if the next node from head is NULL
 bool skiplist_is_empty(struct skiplist *sl);

@@ -37,27 +37,27 @@
 #include <linux/slab.h>
 
 #include "lockfree/ht_ebr/ebr.h"
-#include "lockfree/ht_ebr/tests/include_static/__static_kunit_lsv_ht.h"
+#include "lockfree/ht_ebr/tests/include_static/__static_kunit_kcds_ht.h"
 
 /* A shared limbo list: a stack of cells linked through removed_link. */
-struct lsv_ebr_shared_limbo {
-	struct lsv_lf_list_node *head;
+struct kcds_ebr_shared_limbo {
+	struct kcds_lf_list_node *head;
 } ____cacheline_aligned;
 
 /* Per-participant state, its owner's alone: what paces its attempts to advance. */
-struct lsv_ebr_pacing_rec {
+struct kcds_ebr_pacing_rec {
 	/* operations ended */
 	u32 op_cnt;
 	/* cells retired since the last attempt to advance */
 	u32 retired;
 } ____cacheline_aligned;
 
-struct lsv_ebr_limbo_state {
+struct kcds_ebr_limbo_state {
 	/* list i holds the cells retired in epochs e with e mod 3 == i */
-	struct lsv_ebr_shared_limbo list[LSV_EBR_NR_EPOCHS];
+	struct kcds_ebr_shared_limbo list[KCDS_EBR_NR_EPOCHS];
 	/* the epoch is being advanced, see ebr_try_advance() */
 	atomic_t advancing ____cacheline_aligned;
-	struct lsv_ebr_pacing_rec rec[];
+	struct kcds_ebr_pacing_rec rec[];
 };
 
 /*
@@ -75,10 +75,10 @@ struct lsv_ebr_limbo_state {
  * advancer holds nobody else up. A scan that loses the claim is a scan that
  * lost the race, as with a compare-and-swap of the epoch.
  */
-static bool ebr_try_advance(struct lsv_ebr_state *ebr, u32 *freed)
+static bool ebr_try_advance(struct kcds_ebr_state *ebr, u32 *freed)
 {
-	struct lsv_ebr_limbo_state *limbo = ebr->limbo;
-	struct lsv_lf_list_node *oldest;
+	struct kcds_ebr_limbo_state *limbo = ebr->limbo;
+	struct kcds_lf_list_node *oldest;
 	u64 e = atomic64_read(&ebr->epoch);
 
 	if (!ebr_all_observed(ebr, e))
@@ -98,7 +98,7 @@ static bool ebr_try_advance(struct lsv_ebr_state *ebr, u32 *freed)
 	}
 
 	/* e - 1 mod 3, which is e + 2 mod 3: e never wraps, being a u64 */
-	oldest = xchg(&limbo->list[(e + 2) % LSV_EBR_NR_EPOCHS].head, NULL);
+	oldest = xchg(&limbo->list[(e + 2) % KCDS_EBR_NR_EPOCHS].head, NULL);
 	/* pairs with ebr_retire_span(): the list is gone before the epoch moves on */
 	atomic64_set_release(&ebr->epoch, e + 1);
 	/* the next advancer finds the epoch at e + 1 */
@@ -121,20 +121,20 @@ static bool ebr_try_advance(struct lsv_ebr_state *ebr, u32 *freed)
  * most. For the same reason the head cannot come back to the same value
  * between the load and the compare-and-swap: no ABA.
  */
-void ebr_retire_span(struct lsv_ebr_state *ebr, int tid,
-		     struct lsv_lf_list_node *first, struct lsv_lf_list_node *last)
+void ebr_retire_span(struct kcds_ebr_state *ebr, int tid,
+		     struct kcds_lf_list_node *first, struct kcds_lf_list_node *last)
 {
 	/* pairs with ebr_try_advance(): what an advance to e detached is gone */
 	u64 e = atomic64_read_acquire(&ebr->epoch);
-	struct lsv_lf_list_node **head = &ebr->limbo->list[e % LSV_EBR_NR_EPOCHS].head;
-	struct lsv_lf_list_node *chain = lsv_ht_strip_mark(first);
-	struct lsv_lf_list_node *node = chain;
-	struct lsv_lf_list_node *next;
-	struct lsv_lf_list_node *old;
+	struct kcds_lf_list_node **head = &ebr->limbo->list[e % KCDS_EBR_NR_EPOCHS].head;
+	struct kcds_lf_list_node *chain = kcds_ht_strip_mark(first);
+	struct kcds_lf_list_node *node = chain;
+	struct kcds_lf_list_node *next;
+	struct kcds_lf_list_node *old;
 	u32 cnt = 1;
 
 	for (;;) {
-		next = lsv_ht_strip_mark(READ_ONCE(node->next));
+		next = kcds_ht_strip_mark(READ_ONCE(node->next));
 		if (next == last)
 			break;
 		node->removed_link = next;
@@ -154,7 +154,7 @@ void ebr_retire_span(struct lsv_ebr_state *ebr, int tid,
  * Outside of any critical region: moves the epoch on as far as the others let
  * it, twice at most -- what a cell retired in the current epoch needs.
  */
-static u32 ebr_reclaim_quiescent(struct lsv_ebr_state *ebr)
+static u32 ebr_reclaim_quiescent(struct kcds_ebr_state *ebr)
 {
 	u32 freed = 0;
 
@@ -169,16 +169,16 @@ static u32 ebr_reclaim_quiescent(struct lsv_ebr_state *ebr)
  * of its own to check: they are freed by whichever advance comes two epochs
  * later, its own or not.
  */
-u32 ebr_op_end(struct lsv_ht *ht, int tid, bool no_cell)
+u32 ebr_op_end(struct kcds_ht *ht, int tid, bool no_cell)
 {
-	struct lsv_ebr_state *ebr = ht->ebr;
-	struct lsv_ebr_pacing_rec *loc = &ebr->limbo->rec[tid];
+	struct kcds_ebr_state *ebr = ht->ebr;
+	struct kcds_ebr_pacing_rec *loc = &ebr->limbo->rec[tid];
 	bool paced;
 
 	ebr_exit(ebr, tid);
-	paced = ++loc->op_cnt % LSV_EBR_ADVANCE_FREQ == 0;
+	paced = ++loc->op_cnt % KCDS_EBR_ADVANCE_FREQ == 0;
 
-	if (no_cell || paced || loc->retired >= LSV_EBR_RETIRE_THRESHOLD ||
+	if (no_cell || paced || loc->retired >= KCDS_EBR_RETIRE_THRESHOLD ||
 	    (loc->retired && ebr_table_filling(ht))) {
 		loc->retired = 0;
 		return ebr_reclaim_quiescent(ebr);
@@ -192,13 +192,13 @@ u32 ebr_op_end(struct lsv_ht *ht, int tid, bool no_cell)
  * advanced the epoch as far as it could, and with it freed whatever any
  * participant had retired long enough ago.
  */
-void ebr_request_reclaim(struct lsv_ebr_state *ebr, int my_tid)
+void ebr_request_reclaim(struct kcds_ebr_state *ebr, int my_tid)
 {
 }
 
-int ebr_limbo_alloc(struct lsv_ebr_state *ebr)
+int ebr_limbo_alloc(struct kcds_ebr_state *ebr)
 {
-	struct lsv_ebr_limbo_state *limbo;
+	struct kcds_ebr_limbo_state *limbo;
 
 	limbo = kvzalloc(struct_size(limbo, rec, ebr->nr_threads), GFP_KERNEL);
 	if (!limbo)
@@ -210,32 +210,32 @@ int ebr_limbo_alloc(struct lsv_ebr_state *ebr)
 }
 
 /* Nothing runs on the table any more, and nothing was queued on its behalf. */
-void ebr_limbo_destroy(struct lsv_ebr_state *ebr)
+void ebr_limbo_destroy(struct kcds_ebr_state *ebr)
 {
-	struct lsv_ebr_limbo_state *limbo = ebr->limbo;
+	struct kcds_ebr_limbo_state *limbo = ebr->limbo;
 	unsigned int i;
 
-	for (i = 0; i < LSV_EBR_NR_EPOCHS; i++)
+	for (i = 0; i < KCDS_EBR_NR_EPOCHS; i++)
 		ebr_chain_free(ebr, limbo->list[i].head);
 
 	kvfree(limbo);
 	ebr->limbo = NULL;
 }
 
-size_t ebr_limbo_mem_usage(const struct lsv_ebr_state *ebr)
+size_t ebr_limbo_mem_usage(const struct kcds_ebr_state *ebr)
 {
 	return struct_size(ebr->limbo, rec, ebr->nr_threads);
 }
 
 #if IS_ENABLED(CONFIG_KUNIT)
 /* Cells waiting in limbo. Only while no operation runs: the lists are walked. */
-u32 ht_ebr_limbo_total(const struct lsv_ht *ht)
+u32 ht_ebr_limbo_total(const struct kcds_ht *ht)
 {
-	struct lsv_lf_list_node *node;
+	struct kcds_lf_list_node *node;
 	u32 total = 0;
 	unsigned int i;
 
-	for (i = 0; i < LSV_EBR_NR_EPOCHS; i++)
+	for (i = 0; i < KCDS_EBR_NR_EPOCHS; i++)
 		for (node = READ_ONCE(ht->ebr->limbo->list[i].head); node;
 		     node = node->removed_link)
 			total++;
@@ -244,7 +244,7 @@ u32 ht_ebr_limbo_total(const struct lsv_ht *ht)
 }
 
 /* No reclaim request is ever queued: see ebr_request_reclaim(). */
-bool ht_kunit_reclaim_requests_pending(const struct lsv_ht *ht)
+bool ht_kunit_reclaim_requests_pending(const struct kcds_ht *ht)
 {
 	return false;
 }

@@ -13,7 +13,7 @@
 #include <kunit/visibility.h>
 
 #include "ebr.h"
-#include "tests/include_static/__static_kunit_lsv_ht.h"
+#include "tests/include_static/__static_kunit_kcds_ht.h"
 
 /*
  * [EBR] 5.2.3: entering a critical region. The participant announces itself
@@ -28,15 +28,15 @@
  * epoch moves only when every active participant has observed it, so this
  * one, once announced, lets it move at most once more: two rounds at most.
  */
-void ebr_enter(struct lsv_ebr_state *ebr, int tid)
+void ebr_enter(struct kcds_ebr_state *ebr, int tid)
 {
-	struct lsv_ebr_global_rec *rec = &ebr->global[tid];
+	struct kcds_ebr_global_rec *rec = &ebr->global[tid];
 	u64 seen;
 	u64 e;
 
 	e = atomic64_read(&ebr->epoch);
 	for (;;) {
-		WRITE_ONCE(rec->state, lsv_ebr_state_make(e));
+		WRITE_ONCE(rec->state, kcds_ebr_state_make(e));
 		/* pairs with ebr_all_observed(): announce before loading the table */
 		smp_mb();
 
@@ -52,7 +52,7 @@ void ebr_enter(struct lsv_ebr_state *ebr, int tid)
  * ordered before the record goes quiescent, so that nothing it read can be
  * freed under it.
  */
-void ebr_exit(struct lsv_ebr_state *ebr, int tid)
+void ebr_exit(struct kcds_ebr_state *ebr, int tid)
 {
 	/* pairs with the barrier before a free: the region's loads come first */
 	smp_store_release(&ebr->global[tid].state, 0);
@@ -67,7 +67,7 @@ void ebr_exit(struct lsv_ebr_state *ebr, int tid)
  * with the one in ebr_enter(): a participant that announced itself before a
  * cell was retired in e is seen here, still active in e or before.
  */
-bool ebr_all_observed(struct lsv_ebr_state *ebr, u64 e)
+bool ebr_all_observed(struct kcds_ebr_state *ebr, u64 e)
 {
 	unsigned int i;
 	u64 state;
@@ -77,7 +77,7 @@ bool ebr_all_observed(struct lsv_ebr_state *ebr, u64 e)
 
 	for (i = 0; i < ebr->nr_threads; i++) {
 		state = READ_ONCE(ebr->global[i].state);
-		if (lsv_ebr_state_active(state) && lsv_ebr_state_epoch(state) != e)
+		if (kcds_ebr_state_active(state) && kcds_ebr_state_epoch(state) != e)
 			return false;
 	}
 
@@ -89,9 +89,9 @@ bool ebr_all_observed(struct lsv_ebr_state *ebr, u64 e)
  * Cells go back to the ops that made them, once each: an implementation that
  * counts the cells pointing at a value is told about every one of them.
  */
-u32 ebr_chain_free(struct lsv_ebr_state *ebr, struct lsv_lf_list_node *node)
+u32 ebr_chain_free(struct kcds_ebr_state *ebr, struct kcds_lf_list_node *node)
 {
-	struct lsv_lf_list_node *next;
+	struct kcds_lf_list_node *next;
 	u32 freed = 0;
 
 	for (; node; node = next) {
@@ -111,11 +111,11 @@ u32 ebr_chain_free(struct lsv_ebr_state *ebr, struct lsv_lf_list_node *node)
  * whose lookup would serialize the walks of a stress test on a lock. The name
  * is the one of the DtA table, so that the generic suite runs on either.
  */
-void (*g_lsv_ht_kunit_cell_check)(struct lsv_lf_list_node *cell);
+void (*g_kcds_ht_kunit_cell_check)(struct kcds_lf_list_node *cell);
 
-void ht_kunit_cell_reached(struct lsv_lf_list_node *cell)
+void ht_kunit_cell_reached(struct kcds_lf_list_node *cell)
 {
-	void (*check)(struct lsv_lf_list_node *cell) = READ_ONCE(g_lsv_ht_kunit_cell_check);
+	void (*check)(struct kcds_lf_list_node *cell) = READ_ONCE(g_kcds_ht_kunit_cell_check);
 
 	if (check)
 		check(cell);
@@ -123,26 +123,26 @@ void ht_kunit_cell_reached(struct lsv_lf_list_node *cell)
 }
 
 /* Called once a scan has found that everybody observed |e|, before anything moves. */
-void (*g_lsv_ht_ebr_scanned)(struct lsv_ht *ht, u64 e);
+void (*g_kcds_ht_ebr_scanned)(struct kcds_ht *ht, u64 e);
 
-void ht_ebr_scanned(struct lsv_ebr_state *ebr, u64 e)
+void ht_ebr_scanned(struct kcds_ebr_state *ebr, u64 e)
 {
-	void (*hook)(struct lsv_ht *ht, u64 e) = READ_ONCE(g_lsv_ht_ebr_scanned);
+	void (*hook)(struct kcds_ht *ht, u64 e) = READ_ONCE(g_kcds_ht_ebr_scanned);
 
 	if (hook)
 		hook(ebr->ht, e);
 }
 #endif
 
-struct lsv_ebr_state *ebr_alloc(struct lsv_ht *ht)
+struct kcds_ebr_state *ebr_alloc(struct kcds_ht *ht)
 {
-	struct lsv_ebr_state *ebr;
+	struct kcds_ebr_state *ebr;
 
 	ebr = kzalloc_obj(*ebr);
 	if (!ebr)
 		return NULL;
 
-	ebr->nr_threads = max_t(unsigned int, lsv_shard_wq_worker_id_limit(), 1);
+	ebr->nr_threads = max_t(unsigned int, kcds_shard_wq_worker_id_limit(), 1);
 	ebr->ht = ht;
 	ebr->ops = ht->ops;
 	ebr->ctx = ht->ctx;
@@ -163,29 +163,29 @@ err_free:
 	return NULL;
 }
 
-void ebr_destroy(struct lsv_ebr_state *ebr)
+void ebr_destroy(struct kcds_ebr_state *ebr)
 {
 	ebr_limbo_destroy(ebr);
 	kvfree(ebr->global);
 	kfree(ebr);
 }
 
-int ebr_tid(const struct lsv_ht *ht)
+int ebr_tid(const struct kcds_ht *ht)
 {
-	struct lsv_shard_wq_worker *worker = lsv_shard_wq_current_worker();
+	struct kcds_shard_wq_worker *worker = kcds_shard_wq_current_worker();
 	unsigned int id;
 
 	if (WARN_ON_ONCE(!worker))
 		return -1;
 
-	id = lsv_shard_wq_worker_id(worker);
+	id = kcds_shard_wq_worker_id(worker);
 	if (unlikely(id >= ht->ebr->nr_threads)) {
 		/*
 		 * The table sized its records when it was created, so a worker
 		 * of a queue created after it has no place among the
 		 * participants and every operation of it fails.
 		 */
-		pr_warn_ratelimited("lsv_ht: worker %u is not a participant of a table sized for %u\n",
+		pr_warn_ratelimited("kcds_ht: worker %u is not a participant of a table sized for %u\n",
 				    id, ht->ebr->nr_threads);
 		return -1;
 	}
@@ -193,20 +193,20 @@ int ebr_tid(const struct lsv_ht *ht)
 	return id;
 }
 
-u64 ebr_epoch(const struct lsv_ebr_state *ebr)
+u64 ebr_epoch(const struct kcds_ebr_state *ebr)
 {
 	return atomic64_read(&ebr->epoch);
 }
 
-size_t ebr_mem_usage(const struct lsv_ebr_state *ebr)
+size_t ebr_mem_usage(const struct kcds_ebr_state *ebr)
 {
 	return sizeof(*ebr) + ebr->nr_threads * sizeof(*ebr->global) + ebr_limbo_mem_usage(ebr);
 }
 
 #if IS_ENABLED(CONFIG_KUNIT)
 /* Whether |tid| is inside a table operation. */
-bool ht_ebr_is_active(const struct lsv_ht *ht, unsigned int tid)
+bool ht_ebr_is_active(const struct kcds_ht *ht, unsigned int tid)
 {
-	return lsv_ebr_state_active(READ_ONCE(ht->ebr->global[tid].state));
+	return kcds_ebr_state_active(READ_ONCE(ht->ebr->global[tid].state));
 }
 #endif /* CONFIG_KUNIT */

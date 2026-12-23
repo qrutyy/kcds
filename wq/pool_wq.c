@@ -7,13 +7,13 @@
 
 #include "wq/pool_wq.h"
 
-#define LSV_POOL_WQ_NAME_SIZE 32
+#define KCDS_POOL_WQ_NAME_SIZE 32
 
-__printf(3, 4) struct lsv_pool_wq *
-lsv_pool_wq_create(int worker_cnt, const struct cpumask *cpumask, const char *namefmt, ...)
+__printf(3, 4) struct kcds_pool_wq *
+kcds_pool_wq_create(int worker_cnt, const struct cpumask *cpumask, const char *namefmt, ...)
 {
-	char name[LSV_POOL_WQ_NAME_SIZE];
-	struct lsv_pool_wq *wq;
+	char name[KCDS_POOL_WQ_NAME_SIZE];
+	struct kcds_pool_wq *wq;
 	va_list args;
 	int max_active;
 
@@ -35,14 +35,14 @@ lsv_pool_wq_create(int worker_cnt, const struct cpumask *cpumask, const char *na
 
 	wq = alloc_workqueue("%s", WQ_UNBOUND | WQ_MEM_RECLAIM, max_active, name);
 	if (unlikely(!wq)) {
-		pr_err("lsv: pool wq %s: failed to allocate\n", name);
+		pr_err("kcds: pool wq %s: failed to allocate\n", name);
 		return ERR_PTR(-ENOMEM);
 	}
 
 	return wq;
 }
 
-void lsv_pool_wq_destroy(struct lsv_pool_wq *wq)
+void kcds_pool_wq_destroy(struct kcds_pool_wq *wq)
 {
 	if (IS_ERR_OR_NULL(wq))
 		return;
@@ -50,14 +50,14 @@ void lsv_pool_wq_destroy(struct lsv_pool_wq *wq)
 	destroy_workqueue(wq);
 }
 
-void lsv_pool_wq_flush(struct lsv_pool_wq *wq)
+void kcds_pool_wq_flush(struct kcds_pool_wq *wq)
 {
 	flush_workqueue(wq);
 }
 
-static void lsv_pool_wq_trampoline(struct work_struct *ws)
+static void kcds_pool_wq_trampoline(struct work_struct *ws)
 {
-	struct lsv_pool_wq_work *w = container_of(to_delayed_work(ws), struct lsv_pool_wq_work, dwork);
+	struct kcds_pool_wq_work *w = container_of(to_delayed_work(ws), struct kcds_pool_wq_work, dwork);
 
 	w->func(w);
 
@@ -65,23 +65,23 @@ static void lsv_pool_wq_trampoline(struct work_struct *ws)
 		queue_delayed_work(w->wq, &w->dwork, w->period);
 }
 
-void lsv_pool_wq_init_work(struct lsv_pool_wq_work *w, lsv_pool_wq_func_t func)
+void kcds_pool_wq_init_work(struct kcds_pool_wq_work *w, kcds_pool_wq_func_t func)
 {
-	INIT_DELAYED_WORK(&w->dwork, lsv_pool_wq_trampoline);
+	INIT_DELAYED_WORK(&w->dwork, kcds_pool_wq_trampoline);
 	w->func = func;
 	w->wq = NULL;
 	w->period = 0;
 	w->stopped = false;
 }
 
-void lsv_pool_wq_init_periodic_work(struct lsv_pool_wq_work *w, lsv_pool_wq_func_t func,
+void kcds_pool_wq_init_periodic_work(struct kcds_pool_wq_work *w, kcds_pool_wq_func_t func,
 				    unsigned long period)
 {
-	lsv_pool_wq_init_work(w, func);
+	kcds_pool_wq_init_work(w, func);
 	w->period = period;
 }
 
-bool lsv_pool_wq_queue_work(struct lsv_pool_wq *wq, struct lsv_pool_wq_work *w,
+bool kcds_pool_wq_queue_work(struct kcds_pool_wq *wq, struct kcds_pool_wq_work *w,
 			    unsigned long delay)
 {
 	if (WARN_ON_ONCE(READ_ONCE(w->stopped)))
@@ -91,7 +91,7 @@ bool lsv_pool_wq_queue_work(struct lsv_pool_wq *wq, struct lsv_pool_wq_work *w,
 	return queue_delayed_work(wq, &w->dwork, delay);
 }
 
-void lsv_pool_wq_cancel_work(struct lsv_pool_wq_work *w)
+void kcds_pool_wq_cancel_work(struct kcds_pool_wq_work *w)
 {
 	WRITE_ONCE(w->stopped, true);
 	cancel_delayed_work_sync(&w->dwork);
