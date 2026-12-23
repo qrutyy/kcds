@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #ifndef _LSV_SHARD_WQ_H
 #define _LSV_SHARD_WQ_H

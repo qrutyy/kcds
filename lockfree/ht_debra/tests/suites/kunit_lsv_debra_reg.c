@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 /*
  * KUnit suite of the EBR hash table (ht_ebr), for both back-ends: ht=ebr

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #ifndef _LSV_HT_DEBRA_H
 #define _LSV_HT_DEBRA_H

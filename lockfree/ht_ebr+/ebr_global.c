@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 /*
  * ht=ebr+: [EBR] with three limbo lists for the whole table, as the text of

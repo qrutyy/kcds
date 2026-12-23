@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 
 #ifndef _LSV__STATIC_KUNIT_LSV_HT_EBR_H
 #define _LSV__STATIC_KUNIT_LSV_HT_EBR_H

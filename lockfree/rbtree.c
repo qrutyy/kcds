@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 // JUST STABS, AS LONG AS NO LOCK-FREE RBTREE IS FOUND
 
