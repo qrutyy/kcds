@@ -53,7 +53,7 @@ struct kcds_ebr_local_rec {
 	 * so the reclamation runs on the owner's worker, between two of its
 	 * operations.
 	 */
-	struct kcds_shard_wq_work reclaim_ctx;
+	struct kwq_shard_wq_work reclaim_ctx;
 } ____cacheline_aligned;
 
 /*
@@ -219,11 +219,11 @@ u32 kcds_ebr_op_end(struct kcds_ht *ht, int tid, bool no_cell)
  * lists, between two of its operations, so that the lists never have two
  * threads at once.
  */
-static void ebr_reclaim_request_run(struct kcds_shard_wq_work *ctx)
+static void ebr_reclaim_request_run(struct kwq_shard_wq_work *ctx)
 {
 	struct kcds_ebr_local_rec *loc = container_of(ctx, struct kcds_ebr_local_rec,
 						     reclaim_ctx);
-	unsigned int tid = kcds_shard_wq_worker_id(kcds_shard_wq_current_worker());
+	unsigned int tid = kwq_shard_wq_worker_id(kwq_shard_wq_current_worker());
 	struct kcds_ebr_limbo_state *limbo = container_of(loc - tid, struct kcds_ebr_limbo_state,
 							 rec[0]);
 	struct kcds_ebr_state *ebr = limbo->ebr;
@@ -265,7 +265,7 @@ void kcds_ebr_request_reclaim(struct kcds_ebr_state *ebr, int my_tid)
 		 * that is gone has no one to scan the buffer, so no request.
 		 */
 		atomic_inc(&ebr->limbo->reclaim_pending);
-		if (!kcds_shard_wq_queue_work_by_id(i, &loc->reclaim_ctx)) {
+		if (!kwq_shard_wq_queue_work_by_id(i, &loc->reclaim_ctx)) {
 			atomic_dec(&ebr->limbo->reclaim_pending);
 			atomic_set(&loc->reclaim_queued, 0);
 		}
@@ -283,7 +283,7 @@ int kcds_ebr_limbo_alloc(struct kcds_ebr_state *ebr)
 
 	limbo->ebr = ebr;
 	for (i = 0; i < ebr->nr_threads; i++)
-		kcds_shard_wq_init_work(&limbo->rec[i].reclaim_ctx, ebr_reclaim_request_run);
+		kwq_shard_wq_init_work(&limbo->rec[i].reclaim_ctx, ebr_reclaim_request_run);
 
 	ebr->limbo = limbo;
 	return 0;
@@ -295,13 +295,13 @@ int kcds_ebr_limbo_alloc(struct kcds_ebr_state *ebr)
  */
 static bool ebr_own_request_queued(struct kcds_ebr_state *ebr)
 {
-	struct kcds_shard_wq_worker *worker = kcds_shard_wq_current_worker();
+	struct kwq_shard_wq_worker *worker = kwq_shard_wq_current_worker();
 	unsigned int tid;
 
 	if (!worker)
 		return false;
 
-	tid = kcds_shard_wq_worker_id(worker);
+	tid = kwq_shard_wq_worker_id(worker);
 	return tid < ebr->nr_threads && atomic_read(&ebr_local(ebr, tid)->reclaim_queued);
 }
 

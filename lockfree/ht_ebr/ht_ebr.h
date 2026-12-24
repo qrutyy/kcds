@@ -29,8 +29,8 @@
  *     recovery to copy cells for.
  *   - A cell is smaller: no timestamps.
  *
- * Participants are kcds_shard_wq workers, the worker id being the participant id
- * (kcds_shard_wq_worker_id()). Every kcds_ht_* operation must run on a worker created
+ * Participants are kwq_shard_wq workers, the worker id being the participant id
+ * (kwq_shard_wq_worker_id()). Every kcds_ht_* operation must run on a worker created
  * before the table; any other caller fails the operation. Callbacks in
  * kcds_ht_cell_ops must not call back into the same table.
  *

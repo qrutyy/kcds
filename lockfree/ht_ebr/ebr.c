@@ -142,7 +142,7 @@ struct kcds_ebr_state *kcds_ebr_alloc(struct kcds_ht *ht)
 	if (!ebr)
 		return NULL;
 
-	ebr->nr_threads = max_t(unsigned int, kcds_shard_wq_worker_id_limit(), 1);
+	ebr->nr_threads = max_t(unsigned int, kwq_shard_wq_worker_id_limit(), 1);
 	ebr->ht = ht;
 	ebr->ops = ht->ops;
 	ebr->ctx = ht->ctx;
@@ -172,13 +172,13 @@ void kcds_ebr_destroy(struct kcds_ebr_state *ebr)
 
 int kcds_ebr_tid(const struct kcds_ht *ht)
 {
-	struct kcds_shard_wq_worker *worker = kcds_shard_wq_current_worker();
+	struct kwq_shard_wq_worker *worker = kwq_shard_wq_current_worker();
 	unsigned int id;
 
 	if (WARN_ON_ONCE(!worker))
 		return -1;
 
-	id = kcds_shard_wq_worker_id(worker);
+	id = kwq_shard_wq_worker_id(worker);
 	if (unlikely(id >= ht->ebr->nr_threads)) {
 		/*
 		 * The table sized its records when it was created, so a worker

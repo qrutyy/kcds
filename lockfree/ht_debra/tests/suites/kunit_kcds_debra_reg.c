@@ -52,7 +52,7 @@ struct debra_test_cell {
 
 struct debra_test_ctx {
 	struct kunit *test;
-	struct kcds_shard_wq *wq;
+	struct kwq_shard_wq *wq;
 	unsigned int worker_cnt;
 	struct kcds_ht *ht;
 
@@ -81,7 +81,7 @@ struct debra_test_job;
 typedef void (*debra_test_job_fn_t)(struct debra_test_job *job);
 
 struct debra_test_job {
-	struct kcds_shard_wq_work wq_ctx;
+	struct kwq_shard_wq_work wq_ctx;
 	struct debra_test_ctx *ctx;
 	debra_test_job_fn_t fn;
 	struct completion done;
@@ -170,7 +170,7 @@ static void debra_test_cell_check(struct kcds_ht_cell *node)
 	}
 }
 
-static void debra_test_job_run(struct kcds_shard_wq_work *wq_ctx)
+static void debra_test_job_run(struct kwq_shard_wq_work *wq_ctx)
 {
 	struct debra_test_job *job = container_of(wq_ctx, struct debra_test_job, wq_ctx);
 	struct debra_test_ctx *ctx = job->ctx;
@@ -180,14 +180,14 @@ static void debra_test_job_run(struct kcds_shard_wq_work *wq_ctx)
 	atomic_dec(&ctx->jobs_running);
 }
 
-static struct kcds_shard_wq_worker *debra_test_worker(struct debra_test_ctx *ctx, unsigned int i)
+static struct kwq_shard_wq_worker *debra_test_worker(struct debra_test_ctx *ctx, unsigned int i)
 {
-	return kcds_shard_wq_map(ctx->wq, NULL, cpumask_nth(i, cpu_online_mask));
+	return kwq_shard_wq_map(ctx->wq, NULL, cpumask_nth(i, cpu_online_mask));
 }
 
 static unsigned int debra_test_tid(struct debra_test_ctx *ctx, unsigned int i)
 {
-	return kcds_shard_wq_worker_id(debra_test_worker(ctx, i));
+	return kwq_shard_wq_worker_id(debra_test_worker(ctx, i));
 }
 
 static struct debra_test_job *debra_test_job_start(struct debra_test_ctx *ctx, unsigned int worker,
@@ -202,9 +202,9 @@ static struct debra_test_job *debra_test_job_start(struct debra_test_ctx *ctx, u
 	job->cnt = cnt;
 	prandom_seed_state(&job->rnd, get_random_u64());
 	init_completion(&job->done);
-	kcds_shard_wq_init_work(&job->wq_ctx, debra_test_job_run);
+	kwq_shard_wq_init_work(&job->wq_ctx, debra_test_job_run);
 	atomic_inc(&ctx->jobs_running);
-	kcds_shard_wq_queue_work_by_id(debra_test_tid(ctx, worker), &job->wq_ctx);
+	kwq_shard_wq_queue_work_by_id(debra_test_tid(ctx, worker), &job->wq_ctx);
 
 	return job;
 }
@@ -510,7 +510,7 @@ static int debra_test_init(struct kunit *test)
 	test->priv = ctx;
 
 	/* the workers come first: a table counts only those made before it */
-	ctx->wq = kcds_shard_wq_create(0, cpu_online_mask, "kunit-debra");
+	ctx->wq = kwq_shard_wq_create(0, cpu_online_mask, "kunit-debra");
 	if (IS_ERR(ctx->wq)) {
 		int rc = PTR_ERR(ctx->wq);
 
@@ -549,7 +549,7 @@ static void debra_test_exit(struct kunit *test)
 	kcds_ht_free(ctx->ht);
 
 	if (ctx->wq)
-		kcds_shard_wq_destroy(ctx->wq);
+		kwq_shard_wq_destroy(ctx->wq);
 	WRITE_ONCE(g_kcds_ht_kunit_cell_check, NULL);
 	WRITE_ONCE(g_debra_test_ctx, NULL);
 

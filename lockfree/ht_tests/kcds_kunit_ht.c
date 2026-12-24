@@ -309,7 +309,7 @@ const struct kcds_ht_cell_ops g_kcds_ht_test_ops_norefs = {
 	.node_dealloc	= kcds_ht_test_node_dealloc,
 };
 
-static void ht_test_job_run(struct kcds_shard_wq_work *wq_ctx)
+static void ht_test_job_run(struct kwq_shard_wq_work *wq_ctx)
 {
 	struct kcds_ht_test_job *job = container_of(wq_ctx, struct kcds_ht_test_job, wq_ctx);
 
@@ -323,11 +323,11 @@ static void ht_test_job_run(struct kcds_shard_wq_work *wq_ctx)
 	complete(&job->done);
 }
 
-/* The |worker|-th worker of a wq; kcds_shard_wq_map() takes a CPU number. */
-struct kcds_shard_wq_worker *kcds_ht_test_worker(struct kcds_ht_test_ctx *ctx, unsigned int wq_idx,
+/* The |worker|-th worker of a wq; kwq_shard_wq_map() takes a CPU number. */
+struct kwq_shard_wq_worker *kcds_ht_test_worker(struct kcds_ht_test_ctx *ctx, unsigned int wq_idx,
 				      unsigned int worker)
 {
-	return kcds_shard_wq_map(ctx->wq[wq_idx], NULL, cpumask_nth(worker, cpu_online_mask));
+	return kwq_shard_wq_map(ctx->wq[wq_idx], NULL, cpumask_nth(worker, cpu_online_mask));
 }
 
 /*
@@ -344,14 +344,14 @@ struct kcds_ht_test_job *kcds_ht_test_job_new(struct kunit *test)
 }
 
 void kcds_ht_test_job_start_on(struct kcds_ht_test_ctx *ctx, struct kcds_ht_test_job *job,
-			      struct kcds_shard_wq_worker *worker, kcds_ht_test_job_fn_t fn)
+			      struct kwq_shard_wq_worker *worker, kcds_ht_test_job_fn_t fn)
 {
 	job->ctx = ctx;
 	job->fn = fn;
 	init_completion(&job->done);
-	kcds_shard_wq_init_work(&job->wq_ctx, ht_test_job_run);
+	kwq_shard_wq_init_work(&job->wq_ctx, ht_test_job_run);
 	atomic_inc(&ctx->jobs_running);
-	kcds_shard_wq_queue_work_by_id(kcds_shard_wq_worker_id(worker), &job->wq_ctx);
+	kwq_shard_wq_queue_work_by_id(kwq_shard_wq_worker_id(worker), &job->wq_ctx);
 }
 
 void kcds_ht_test_job_start(struct kcds_ht_test_ctx *ctx, struct kcds_ht_test_job *job,
@@ -678,7 +678,7 @@ int kcds_ht_test_init(struct kunit *test)
 	WRITE_ONCE(g_kcds_ht_kunit_cell_check, ht_test_cell_check);
 
 	for (i = 0; i < KCDS_HT_TEST_WQ_CNT; i++) {
-		ctx->wq[i] = kcds_shard_wq_create(0, cpu_online_mask, "kunit-ht%u", i);
+		ctx->wq[i] = kwq_shard_wq_create(0, cpu_online_mask, "kunit-ht%u", i);
 		if (IS_ERR(ctx->wq[i])) {
 			int rc = PTR_ERR(ctx->wq[i]);
 
@@ -734,7 +734,7 @@ void kcds_ht_test_exit(struct kunit *test)
 	kcds_ht_free(ctx->ht);
 
 	for (i = 0; i < KCDS_HT_TEST_WQ_CNT; i++)
-		kcds_shard_wq_destroy(ctx->wq[i]);
+		kwq_shard_wq_destroy(ctx->wq[i]);
 	WRITE_ONCE(g_kcds_ht_kunit_cell_check, NULL);
 	WRITE_ONCE(g_kcds_ht_test_ctx, NULL);
 	KUNIT_EXPECT_EQ(test, atomic_read(&ctx->nodes_live), 0);

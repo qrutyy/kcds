@@ -442,13 +442,13 @@ err_free_ht:
  */
 static bool dta_own_request_queued(struct kcds_dta_state *dta)
 {
-	struct kcds_shard_wq_worker *worker = kcds_shard_wq_current_worker();
+	struct kwq_shard_wq_worker *worker = kwq_shard_wq_current_worker();
 	unsigned int tid;
 
 	if (!worker)
 		return false;
 
-	tid = kcds_shard_wq_worker_id(worker);
+	tid = kwq_shard_wq_worker_id(worker);
 	return tid < dta->nr_threads && atomic_read(&dta->local[tid].reclaim_queued);
 }
 

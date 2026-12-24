@@ -23,7 +23,7 @@
  * regression test: every case reports its numbers with kunit_info() and
  * fails only when the scenario could not be run.
  *
- * Every participant is an kcds_shard_wq worker bound to its CPU, runs one scenario
+ * Every participant is an kwq_shard_wq worker bound to its CPU, runs one scenario
  * flat out for a fixed time and times each operation with local_clock(), so
  * the latencies include the few tens of nanoseconds of the clock itself.
  * ns/op is the CPU time of one participant per operation: workers only spin.
@@ -67,7 +67,7 @@ enum kcds_htb_op {
 };
 
 struct kcds_htb_job {
-	struct kcds_shard_wq_work wq_ctx;
+	struct kwq_shard_wq_work wq_ctx;
 	struct kcds_htb_ctx *ctx;
 	struct completion done;
 	struct rnd_state rnd;
@@ -82,7 +82,7 @@ struct kcds_htb_job {
 
 struct kcds_htb_ctx {
 	struct kunit *test;
-	struct kcds_shard_wq *wq;
+	struct kwq_shard_wq *wq;
 	unsigned int worker_cnt;
 	struct kmem_cache *cells;
 
@@ -311,7 +311,7 @@ static void htb_stall_stub(struct kcds_ht_cell *cell)
 		kcds_ht_test_op_msleep(KCDS_HTB_STALL_MS);
 }
 
-static void htb_job_run(struct kcds_shard_wq_work *wq_ctx)
+static void htb_job_run(struct kwq_shard_wq_work *wq_ctx)
 {
 	struct kcds_htb_job *job = container_of(wq_ctx, struct kcds_htb_job, wq_ctx);
 	struct kcds_htb_ctx *ctx = job->ctx;
@@ -374,14 +374,14 @@ static int htb_table_create(struct kcds_htb_ctx *ctx, u64 size, long max_cells)
 }
 
 struct kcds_htb_fill {
-	struct kcds_shard_wq_work wq_ctx;
+	struct kwq_shard_wq_work wq_ctx;
 	struct kcds_htb_ctx *ctx;
 	struct completion done;
 	u64 failed;
 };
 
 /* Every prefilled key holds the pin of its insertion for the whole run. */
-static void htb_fill_run(struct kcds_shard_wq_work *wq_ctx)
+static void htb_fill_run(struct kwq_shard_wq_work *wq_ctx)
 {
 	struct kcds_htb_fill *fill = container_of(wq_ctx, struct kcds_htb_fill, wq_ctx);
 	struct kcds_htb_ctx *ctx = fill->ctx;
@@ -417,9 +417,9 @@ static void htb_fill(struct kcds_htb_ctx *ctx)
 	KUNIT_ASSERT_NOT_NULL(ctx->test, fill);
 	fill->ctx = ctx;
 	init_completion(&fill->done);
-	kcds_shard_wq_init_work(&fill->wq_ctx, htb_fill_run);
+	kwq_shard_wq_init_work(&fill->wq_ctx, htb_fill_run);
 	atomic_inc(&ctx->jobs_running);
-	kcds_shard_wq_queue_work_by_id(kcds_shard_wq_worker_id(kcds_shard_wq_map(ctx->wq, NULL,
+	kwq_shard_wq_queue_work_by_id(kwq_shard_wq_worker_id(kwq_shard_wq_map(ctx->wq, NULL,
 										  cpumask_nth(0, cpu_online_mask))),
 				       &fill->wq_ctx);
 	KUNIT_ASSERT_TRUE(ctx->test, wait_for_completion_timeout(&fill->done, 60 * HZ));
@@ -458,9 +458,9 @@ static struct kcds_htb_job *htb_job_queue(struct kcds_htb_ctx *ctx, unsigned int
 	job->stall = stall;
 	prandom_seed_state(&job->rnd, seed + i);
 	init_completion(&job->done);
-	kcds_shard_wq_init_work(&job->wq_ctx, htb_job_run);
+	kwq_shard_wq_init_work(&job->wq_ctx, htb_job_run);
 	atomic_inc(&ctx->jobs_running);
-	kcds_shard_wq_queue_work_by_id(kcds_shard_wq_worker_id(kcds_shard_wq_map(ctx->wq, NULL,
+	kwq_shard_wq_queue_work_by_id(kwq_shard_wq_worker_id(kwq_shard_wq_map(ctx->wq, NULL,
 										  cpumask_nth(i, cpu_online_mask))),
 				       &job->wq_ctx);
 	return job;
@@ -669,7 +669,7 @@ static void KCDS_KTEST(htb_memory)(struct kunit *test)
 	table = kcds_ht_mem_usage(ctx->ht, sizeof(struct kcds_htb_cell));
 	kunit_info(test,
 		   "HTB memory participants=%u entries=%u buckets=%llu table_bytes=%zu cells=%ld cell_bytes=%zu per_entry=%zu\n",
-		   kcds_shard_wq_worker_id_limit(), KCDS_HTB_KEYS, ctx->ht->bucket_cnt, table,
+		   kwq_shard_wq_worker_id_limit(), KCDS_HTB_KEYS, ctx->ht->bucket_cnt, table,
 		   atomic_long_read(&ctx->cells_live),
 		   sizeof(struct kcds_htb_cell),
 		   (table + atomic_long_read(&ctx->cells_live) * sizeof(struct kcds_htb_cell)) /
@@ -724,7 +724,7 @@ static int htb_init(struct kunit *test)
 		return -ENOMEM;
 
 	/* one worker per online CPU, created before any table */
-	ctx->wq = kcds_shard_wq_create(0, cpu_online_mask, "kunit-htb");
+	ctx->wq = kwq_shard_wq_create(0, cpu_online_mask, "kunit-htb");
 	if (IS_ERR(ctx->wq)) {
 		int rc = PTR_ERR(ctx->wq);
 
@@ -745,7 +745,7 @@ static void htb_exit(struct kunit *test)
 		return;
 
 	htb_stop(ctx);
-	kcds_shard_wq_destroy(ctx->wq);
+	kwq_shard_wq_destroy(ctx->wq);
 	kmem_cache_destroy(ctx->cells);
 }
 

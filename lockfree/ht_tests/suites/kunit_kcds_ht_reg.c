@@ -345,7 +345,7 @@ static void KCDS_KTEST(ht_values_without_refs)(struct kunit *test)
 
 static void ht_test_wq_destroy(void *wq)
 {
-	kcds_shard_wq_destroy(wq);
+	kwq_shard_wq_destroy(wq);
 }
 
 /*
@@ -358,19 +358,19 @@ static void KCDS_KTEST(ht_late_worker_refused)(struct kunit *test)
 	struct kcds_ht_test_job *job = kcds_ht_test_job_new(test);
 	struct kcds_ht_test_ctx *ctx = test->priv;
 	struct kcds_ht_test_value *value;
-	struct kcds_shard_wq *late;
+	struct kwq_shard_wq *late;
 	bool is_new;
 
 	KUNIT_ASSERT_EQ(test, kcds_ht_test_create_table(ctx, 64, 64), 0);
 	value = kcds_ht_test_insert(ctx, 5, &is_new);
 	KUNIT_ASSERT_NOT_NULL(test, value);
 
-	late = kcds_shard_wq_create(1, cpu_online_mask, "kunit-ht-late");
+	late = kwq_shard_wq_create(1, cpu_online_mask, "kunit-ht-late");
 	KUNIT_ASSERT_FALSE(test, IS_ERR(late));
 	KUNIT_ASSERT_EQ(test, kunit_add_action_or_reset(test, ht_test_wq_destroy, late), 0);
 
 	job->key = 5;
-	kcds_ht_test_job_start_on(ctx, job, kcds_shard_wq_map(late, NULL, cpumask_first(cpu_online_mask)),
+	kcds_ht_test_job_start_on(ctx, job, kwq_shard_wq_map(late, NULL, cpumask_first(cpu_online_mask)),
 				 kcds_ht_test_insert_fn);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(job));
 	KUNIT_EXPECT_NULL(test, job->value);
@@ -378,7 +378,7 @@ static void KCDS_KTEST(ht_late_worker_refused)(struct kunit *test)
 
 	job = kcds_ht_test_job_new(test);
 	job->key = 5;
-	kcds_ht_test_job_start_on(ctx, job, kcds_shard_wq_map(late, NULL, cpumask_first(cpu_online_mask)),
+	kcds_ht_test_job_start_on(ctx, job, kwq_shard_wq_map(late, NULL, cpumask_first(cpu_online_mask)),
 				 kcds_ht_test_remove_fn);
 	KUNIT_ASSERT_TRUE(test, kcds_ht_test_job_wait(job));
 	KUNIT_EXPECT_FALSE(test, job->result);

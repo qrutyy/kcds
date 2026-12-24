@@ -138,7 +138,7 @@ struct kcds_dta_local_rec {
 	 * out of cells: the buffer is its owner's alone, so the scan runs on
 	 * the owner's worker, between two of its operations.
 	 */
-	struct kcds_shard_wq_work reclaim_ctx;
+	struct kwq_shard_wq_work reclaim_ctx;
 };
 
 /* The local records and the state they belong to, which a reclaim request needs. */

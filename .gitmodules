@@ -1,0 +1,3 @@
+[submodule "wq"]
+	path = wq
+	url = https://github.com/qrutyy/kwq

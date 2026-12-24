@@ -14,7 +14,7 @@ a standalone library. Keys are `u64`, values are opaque pointers.
 |-------------|-----------------------------------------------------------------------------|
 | `lockfree/` | lock-free B+-tree, RB-tree, skiplist, list and hash tables                  |
 | `blocking/` | lock-based B+-tree, RB-tree, skiplist and hash table, same API as lock-free |
-| `wq/`       | shard and pool workqueues that run reclamation work in the background       |
+| `wq/`       | [kwq](https://github.com/qrutyy/kwq), a git submodule: the workqueues that run reclamation work in the background |
 | `common/`   | shared helpers (KUnit macros)                                               |
 
 Each lock-free hash table lives in `lockfree/ht_<scheme>/` next to its
@@ -46,6 +46,7 @@ kcds is built with Kbuild. Add it to your module as a git submodule and include
 
 ```bash
 git submodule add https://github.com/qrutyy/kcds src/kcds
+git submodule update --init --recursive    # kcds brings kwq along
 ```
 
 ```make

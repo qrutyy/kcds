@@ -195,7 +195,7 @@ struct kcds_debra_state *kcds_debra_alloc(struct kcds_ht *ht)
 	if (!debra)
 		return NULL;
 
-	debra->nr_threads = max_t(unsigned int, kcds_shard_wq_worker_id_limit(), 1);
+	debra->nr_threads = max_t(unsigned int, kwq_shard_wq_worker_id_limit(), 1);
 	debra->ht = ht;
 	debra->ops = ht->ops;
 	debra->ctx = ht->ctx;
@@ -226,13 +226,13 @@ void kcds_debra_destroy(struct kcds_debra_state *debra)
 
 int kcds_debra_tid(const struct kcds_ht *ht)
 {
-	struct kcds_shard_wq_worker *worker = kcds_shard_wq_current_worker();
+	struct kwq_shard_wq_worker *worker = kwq_shard_wq_current_worker();
 	unsigned int id;
 
 	if (WARN_ON_ONCE(!worker))
 		return -1;
 
-	id = kcds_shard_wq_worker_id(worker);
+	id = kwq_shard_wq_worker_id(worker);
 	if (unlikely(id >= ht->debra->nr_threads)) {
 		pr_warn_ratelimited("kcds_ht: worker %u is not a participant of a table sized for %u\n",
 				    id, ht->debra->nr_threads);

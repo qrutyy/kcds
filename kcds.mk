@@ -69,8 +69,9 @@ else
 $(error Invalid KCDS_HT "$(KCDS_HT)": use dta, ebr, ebr+ or debra)
 endif
 
-# The workers the participants of the hash table run on.
-kcds-wq := $(addprefix $(kcds-root)/wq/, shard_wq.o pool_wq.o wq.o)
+# The workers the participants of the hash table run on: kwq, a git submodule.
+KWQ_DIR := $(kcds-root)/wq
+include $(src)/$(KWQ_DIR)/kwq.mk
 
 # The suites every implementation runs, compiled against the one picked
 # through its tests/ht_impl_test.h, and the cases of its own mechanism.
@@ -79,7 +80,7 @@ kcds-tests += $(addprefix $(kcds-dir)/ht_tests/suites/, \
 		kunit_kcds_ht_reg.o kunit_kcds_ht_stress.o kunit_kcds_ht_perf.o)
 kcds-tests += $(kcds-ht-dir)/tests/ht_impl_test.o $(kcds-ht-tests)
 
-kcds-objs := $(kcds-dir)/lf_list.o $(kcds-wq) $(kcds-ht-impl)
+kcds-objs := $(kcds-dir)/lf_list.o $(kwq-objs) $(kcds-ht-impl)
 ccflags-y += -DKCDS_HT_IMPL_H='"$(patsubst $(kcds-root)/%,%,$(kcds-ht-hdr))"'
 ccflags-y += -I$(src)/$(kcds-ht-dir)/tests
 

@@ -15,8 +15,8 @@
  *
  * Link to paper: https://dl.acm.org/doi/10.1145/2486159.2486184
  *
- * Participants are kcds_shard_wq workers: [DtA] assumes a fixed set of threads with
- * ids 0..n-1, and the worker id plays that role (kcds_shard_wq_worker_id()). Every
+ * Participants are kwq_shard_wq workers: [DtA] assumes a fixed set of threads with
+ * ids 0..n-1, and the worker id plays that role (kwq_shard_wq_worker_id()). Every
  * kcds_ht_* operation must run on a worker created before the table; any other
  * caller fails the operation. Callbacks in kcds_ht_cell_ops must not call back
  * into the same table.

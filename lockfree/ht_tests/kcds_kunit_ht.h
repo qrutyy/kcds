@@ -127,7 +127,7 @@ struct kcds_ht_test_value {
 
 struct kcds_ht_test_ctx {
 	struct kunit *test;
-	struct kcds_shard_wq *wq[KCDS_HT_TEST_WQ_CNT];
+	struct kwq_shard_wq *wq[KCDS_HT_TEST_WQ_CNT];
 	unsigned int worker_cnt;	/* per wq */
 	struct kcds_ht *ht;
 
@@ -246,7 +246,7 @@ struct kcds_ht_test_ctx {
 };
 
 struct kcds_ht_test_job {
-	struct kcds_shard_wq_work wq_ctx;
+	struct kwq_shard_wq_work wq_ctx;
 	struct kcds_ht_test_ctx *ctx;
 	kcds_ht_test_job_fn_t fn;
 	struct completion done;
@@ -269,11 +269,11 @@ extern const struct kcds_ht_cell_ops g_kcds_ht_test_ops_norefs;
 
 struct kcds_ht_cell *kcds_ht_test_node_alloc(u64 key, void *priv);
 void kcds_ht_test_node_dealloc(struct kcds_ht_cell *node, void *priv);
-struct kcds_shard_wq_worker *kcds_ht_test_worker(struct kcds_ht_test_ctx *ctx, unsigned int wq_idx,
+struct kwq_shard_wq_worker *kcds_ht_test_worker(struct kcds_ht_test_ctx *ctx, unsigned int wq_idx,
 				      unsigned int worker);
 struct kcds_ht_test_job *kcds_ht_test_job_new(struct kunit *test);
 void kcds_ht_test_job_start_on(struct kcds_ht_test_ctx *ctx, struct kcds_ht_test_job *job,
-			      struct kcds_shard_wq_worker *worker, kcds_ht_test_job_fn_t fn);
+			      struct kwq_shard_wq_worker *worker, kcds_ht_test_job_fn_t fn);
 void kcds_ht_test_job_start(struct kcds_ht_test_ctx *ctx, struct kcds_ht_test_job *job,
 			   unsigned int wq_idx, unsigned int worker,
 			   kcds_ht_test_job_fn_t fn);
